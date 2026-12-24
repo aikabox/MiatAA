@@ -1,0 +1,324 @@
+package com.example.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Rect
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.car.GaugeCanvasRenderer
+import com.example.data.ConnectionState
+import com.example.data.DashboardConfig
+import com.example.data.GaugeSlotConfig
+import com.example.data.TelemetrySnapshot
+import com.example.ui.theme.AmberWarn
+import com.example.ui.theme.CrimsonDanger
+import com.example.ui.theme.EmeraldLive
+import com.example.ui.theme.JetBrainsMonoFontFamily
+
+/**
+ * Pixel-accurate 800x480 (5:3) MZD Connect preview card backed by the exact same
+ * GaugeCanvasRenderer used on Android Auto. Renders into a real 800x480 offscreen Bitmap
+ * with an Android Auto Coolwalk dock area simulation so legibility matches the real 7" screen.
+ */
+@Composable
+fun CarDisplayPreviewCard(
+    config: DashboardConfig,
+    snapshot: TelemetrySnapshot,
+    connectionState: ConnectionState,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val renderer = remember(context) { GaugeCanvasRenderer(context) }
+    val previewBitmap = remember { Bitmap.createBitmap(800, 480, Bitmap.Config.ARGB_8888) }
+    val previewCanvas = remember(previewBitmap) { AndroidCanvas(previewBitmap) }
+    val visibleRect = remember { Rect(0, 0, 800, 420) } // Simulate 60px AA bottom/nav bar margin
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xFF0A0F17),
+        border = BorderStroke(
+            width = 1.5.dp,
+            color = if (snapshot.isSimulationMode) {
+                AmberWarn.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outline
+            }
+        ),
+        tonalElevation = 4.dp
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "MZD CONNECT · 800×480 REALE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = config.activePage.label.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(5f / 3f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black)
+                    .border(1.dp, Color(0xFF1F2B3D), RoundedCornerShape(14.dp))
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    // Render exactly at 800x480 hardware pixels to faithfully preview MX-5 ND2 clarity
+                    renderer.render(
+                        canvas = previewCanvas,
+                        width = 800,
+                        height = 480,
+                        visibleArea = visibleRect,
+                        config = config,
+                        snapshot = snapshot,
+                        connectionState = connectionState,
+                        isDarkMode = true
+                    )
+                    // Trigger snapshot draw on Compose Canvas
+                    snapshot.timestampMs.let {
+                        drawImage(
+                            image = previewBitmap.asImageBitmap(),
+                            dstOffset = IntOffset.Zero,
+                            dstSize = IntSize(size.width.toInt(), size.height.toInt())
+                        )
+                    }
+                }
+                // Subtle simulated Android Auto bottom bar indicator (60px / 480px = 12.5%)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(22.dp)
+                        .background(Color(0xE610141A)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "BARRA ANDROID AUTO",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 8.sp,
+                        color = Color(0xFF5D6C80)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StatusPill(
+    connectionState: ConnectionState,
+    isSimulationMode: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val (color, label) = when {
+        isSimulationMode -> AmberWarn to "Demo"
+        connectionState is ConnectionState.Connected -> EmeraldLive to "Connesso"
+        connectionState is ConnectionState.Initializing -> MaterialTheme.colorScheme.primary to "Init ELM327"
+        connectionState is ConnectionState.Connecting -> MaterialTheme.colorScheme.primary to "Connessione..."
+        connectionState is ConnectionState.Scanning -> MaterialTheme.colorScheme.primary to "Scansione..."
+        connectionState is ConnectionState.Error -> CrimsonDanger to "Errore BLE"
+        else -> MaterialTheme.colorScheme.onSurfaceVariant to "Non connesso"
+    }
+
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.14f))
+            .border(1.dp, color.copy(alpha = 0.5f), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun TelemetryReadoutTile(
+    slot: GaugeSlotConfig,
+    config: DashboardConfig,
+    snapshot: TelemetrySnapshot,
+    modifier: Modifier = Modifier
+) {
+    val raw = snapshot.values[slot.pid]
+    val peak = snapshot.peaks[slot.pid]
+    val accentColor = when {
+        raw == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        slot.pid == com.example.data.ObdPid.OIL_TEMP -> when {
+            raw < config.oilColdMaxC -> Color(slot.warningColorArgb)
+            raw <= config.oilHotMinC -> Color(slot.normalColorArgb)
+            else -> Color(slot.dangerColorArgb)
+        }
+        slot.pid in com.example.data.ObdPid.TPMS_PRESSURE_PIDS -> when {
+            raw < config.tpmsMinBar -> Color(slot.dangerColorArgb)
+            raw <= config.tpmsMaxBar -> Color(slot.normalColorArgb)
+            else -> Color(slot.warningColorArgb)
+        }
+        raw >= slot.dangerMetric -> Color(slot.dangerColorArgb)
+        raw >= slot.warningMetric -> Color(slot.warningColorArgb)
+        else -> Color(slot.normalColorArgb)
+    }
+    val isDanger = when {
+        raw == null -> false
+        slot.pid == com.example.data.ObdPid.OIL_TEMP -> raw > config.oilHotMinC
+        slot.pid in com.example.data.ObdPid.TPMS_PRESSURE_PIDS -> raw < config.tpmsMinBar
+        else -> raw >= slot.dangerMetric
+    }
+    val span = (slot.maxMetric - slot.minMetric).coerceAtLeast(0.01f)
+    val progress = if (raw != null) ((raw - slot.minMetric) / span).coerceIn(0f, 1f) else 0f
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            1.dp,
+            if (isDanger) accentColor.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = slot.pid.shortLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Text(
+                    text = slot.pid.unitFor(config.unitSystem),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = slot.pid.formatValue(raw, config.unitSystem),
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 26.sp,
+                color = if (raw != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (peak != null) "Picco: ${slot.pid.formatValue(peak, config.unitSystem)} ${slot.pid.unitFor(config.unitSystem)}" else slot.pid.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun SignalBars(
+    rssi: Int,
+    modifier: Modifier = Modifier
+) {
+    val activeBars = when {
+        rssi >= -60 -> 4
+        rssi >= -72 -> 3
+        rssi >= -84 -> 2
+        else -> 1
+    }
+    val barColor = when (activeBars) {
+        4, 3 -> EmeraldLive
+        2 -> AmberWarn
+        else -> CrimsonDanger
+    }
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        for (i in 1..4) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height((5 + i * 4).dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (i <= activeBars) barColor else MaterialTheme.colorScheme.outline)
+            )
+        }
+    }
+}

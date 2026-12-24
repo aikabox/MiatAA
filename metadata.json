@@ -1,0 +1,6 @@
+{
+  "name": "MiatAA",
+  "description": "Telemetria OBD2 BLE leggera per Mazda MX-5 ND su Android Auto (Nexas Nexlink)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

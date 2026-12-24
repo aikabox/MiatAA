@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">MiatAA</string>
+    <string name="aa_notification_channel_name">Telemetria OBD2</string>
+    <string name="aa_notification_channel_desc">Mantiene attiva la connessione BLE con Nexas Nexlink per Android Auto</string>
+    <string name="aa_notification_title">MiatAA attivo</string>
+    <string name="aa_notification_disconnected">In attesa di Nexas Nexlink</string>
+    <string name="aa_notification_connected">Connesso via BLE</string>
+    <string name="aa_notification_demo">Modalità simulazione banco attiva</string>
+</resources>
