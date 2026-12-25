@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -20,6 +21,7 @@ import com.example.data.ConnectionState
 import com.example.data.DashboardConfig
 import com.example.data.DashboardPage
 import com.example.data.GaugeSlotConfig
+import com.example.data.GraphLineStyle
 import com.example.data.ObdPid
 import com.example.data.TelemetrySnapshot
 import com.example.data.UnitSystem
@@ -94,6 +96,9 @@ class GaugeCanvasRenderer(context: Context? = null) {
     private val carRect = RectF()
     private val graphPath = Path()
     private val graphFillPath = Path()
+    private val pathEffects: Map<GraphLineStyle, DashPathEffect?> = GraphLineStyle.entries.associateWith { style ->
+        style.dashIntervals?.let { DashPathEffect(it, 0f) }
+    }
 
     fun render(
         canvas: Canvas,
@@ -613,9 +618,11 @@ class GaugeCanvasRenderer(context: Context? = null) {
                 canvas.drawPath(graphFillPath, fillPaint)
                 fillPaint.shader = null
 
-                strokePaint.strokeWidth = 3.8f
+                strokePaint.strokeWidth = theme.lineStyle.strokeWidth
                 strokePaint.color = c
+                strokePaint.pathEffect = pathEffects[theme.lineStyle]
                 canvas.drawPath(graphPath, strokePaint)
+                strokePaint.pathEffect = null
             }
         }
 
@@ -631,6 +638,18 @@ class GaugeCanvasRenderer(context: Context? = null) {
             canvas.drawRoundRect(rectF, 12f, 12f, fillPaint)
             fillPaint.color = c
             canvas.drawRoundRect(lx + 6f, cyTop + 8f, lx + 12f, cyTop + cardH - 8f, 3f, 3f, fillPaint)
+
+            // Mini sample line matching the trace's native DashPathEffect / thickness
+            val sampleY = cyTop + cardH * 0.25f
+            val sampleEnd = right - 12f
+            val sampleStart = (sampleEnd - 38f).coerceAtLeast(lx + 68f)
+            if (sampleEnd - sampleStart >= 18f) {
+                strokePaint.color = c
+                strokePaint.strokeWidth = if (theme.lineStyle == GraphLineStyle.THICK) 5.2f else 3.0f
+                strokePaint.pathEffect = pathEffects[theme.lineStyle]
+                canvas.drawLine(sampleStart, sampleY, sampleEnd, sampleY, strokePaint)
+                strokePaint.pathEffect = null
+            }
 
             leftTextPaint.typeface = displayTypeface
             leftTextPaint.textSize = (cardH * 0.23f).coerceIn(11f, 18f)

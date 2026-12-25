@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.example.car.SensorHitTarget
 import com.example.data.ConnectionState
 import com.example.data.DashboardPage
+import com.example.data.GraphLineStyle
 import com.example.data.ObdPid
 import com.example.data.ValuesGridLayout
 import com.example.data.WheelMetric
@@ -73,7 +74,7 @@ fun AaScreen(
     onSetSlotPid: (Int, ObdPid) -> Unit,
     onSetGraphCount: (Int) -> Unit,
     onSetGraphPid: (Int, ObdPid) -> Unit,
-    onSaveSensorScale: (ObdPid, Float, Float, Boolean) -> Unit,
+    onSaveSensorScale: (ObdPid, Float, Float, GraphLineStyle?, Boolean) -> Unit,
     onToggleSimulation: () -> Unit,
     onResetPeaks: () -> Unit,
     onConnectSaved: () -> Unit,
@@ -446,8 +447,8 @@ fun AaScreen(
                     onSetGraphPid(traceIdx, pid)
                     activeHitTarget = null
                 },
-                onSaveScale = { pid, minM, maxM ->
-                    onSaveSensorScale(pid, minM, maxM, false)
+                onSaveGraphSettings = { pid, minM, maxM, style ->
+                    onSaveSensorScale(pid, minM, maxM, style, false)
                     activeHitTarget = null
                 }
             )

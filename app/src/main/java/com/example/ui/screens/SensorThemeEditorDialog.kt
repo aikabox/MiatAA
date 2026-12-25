@@ -316,7 +316,8 @@ internal fun SensorThemeEditorDialog(
                             normalColorArgb = normalColor,
                             highColorArgb = highColor,
                             graphColorArgb = if (dynamicColor) graphColor else normalColor,
-                            dynamicColor = dynamicColor
+                            dynamicColor = dynamicColor,
+                            lineStyle = initialTheme.lineStyle
                         ),
                         applyToAllWheels
                     )

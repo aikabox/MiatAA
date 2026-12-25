@@ -279,7 +279,8 @@ class SettingsRepository(private val context: Context) {
         theme.normalColorArgb,
         theme.highColorArgb,
         theme.graphColorArgb,
-        theme.dynamicColor
+        theme.dynamicColor,
+        theme.lineStyle.id
     ).joinToString("|")
 
     private fun decodeSensorTheme(pid: ObdPid, raw: String): SensorTheme? {
@@ -291,6 +292,7 @@ class SettingsRepository(private val context: Context) {
         val low = (parts[3].toFloatOrNull() ?: fallback.thresholdLowMetric).coerceIn(min, max)
         val high = (parts[4].toFloatOrNull() ?: fallback.thresholdHighMetric).coerceIn(low, max)
         val dynamic = if (parts.size >= 10) parts[9].toBooleanStrictOrNull() ?: true else true
+        val lineStyle = if (parts.size >= 11) GraphLineStyle.fromId(parts[10]) else GraphLineStyle.SOLID
         return SensorTheme(
             pid = pid,
             bandMode = BandMode.fromId(parts[0]),
@@ -302,7 +304,8 @@ class SettingsRepository(private val context: Context) {
             normalColorArgb = parts[6].toIntOrNull() ?: fallback.normalColorArgb,
             highColorArgb = parts[7].toIntOrNull() ?: fallback.highColorArgb,
             graphColorArgb = parts[8].toIntOrNull() ?: fallback.graphColorArgb,
-            dynamicColor = dynamic
+            dynamicColor = dynamic,
+            lineStyle = lineStyle
         )
     }
 }

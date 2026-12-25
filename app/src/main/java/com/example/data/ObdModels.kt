@@ -726,8 +726,26 @@ object TelemetryPalette {
     )
 }
 
+enum class GraphLineStyle(
+    val id: String,
+    val label: String,
+    val strokeWidth: Float,
+    val dashIntervals: FloatArray?
+) {
+    SOLID("solid", "Continua", 3.8f, null),
+    THICK("thick", "Spessa", 6.8f, null),
+    DASHED("dashed", "Trattegg.", 3.8f, floatArrayOf(16f, 10f)),
+    DOTTED("dotted", "Puntini", 4.6f, floatArrayOf(2f, 10f)),
+    DASH_DOT("dash_dot", "Tratto-pto", 3.8f, floatArrayOf(18f, 8f, 3f, 8f));
+
+    companion object {
+        fun fromId(id: String?): GraphLineStyle =
+            entries.firstOrNull { it.id == id } ?: SOLID
+    }
+}
+
 /**
- * Global per-sensor visual theme (2 or 3 bands, thresholds, scale, colors).
+ * Global per-sensor visual theme (2 or 3 bands, thresholds, scale, colors, graph line style).
  * Shared identically across TOP_VIEW, VALUES, GRAPH, and the phone preview.
  */
 data class SensorTheme(
@@ -741,7 +759,8 @@ data class SensorTheme(
     val normalColorArgb: Int,
     val highColorArgb: Int,
     val graphColorArgb: Int,
-    val dynamicColor: Boolean = true
+    val dynamicColor: Boolean = true,
+    val lineStyle: GraphLineStyle = GraphLineStyle.SOLID
 ) {
     fun resolveColor(value: Float?, mutedColor: Int): Int {
         if (value == null) return mutedColor
@@ -1008,6 +1027,21 @@ data class DashboardConfig(
     fun graphRenderMinIntervalMs(): Long {
         val fastestMs = activeGraphPids().minOfOrNull { pollingIntervalFor(it) } ?: pollingIntervals.slowMs
         return fastestMs.coerceIn(100L, 10_000L)
+    }
+
+    /**
+     * Estimated maximum refresh rate (FPS) for the currently visible layout,
+     * based on the shortest polling interval among its active displayed PIDs.
+     */
+    fun estimatedMaxFps(): Float {
+        val minIntervalMs = if (activePage == DashboardPage.GRAPH) {
+            graphRenderMinIntervalMs()
+        } else {
+            val visible = activeDisplayedPids()
+            (visible.minOfOrNull { pollingIntervalFor(it) } ?: pollingIntervals.slowMs)
+                .coerceAtLeast(100L)
+        }
+        return 1000f / minIntervalMs.toFloat()
     }
 
     companion object {

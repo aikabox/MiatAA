@@ -1,19 +1,24 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,6 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,12 +40,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.DashboardConfig
+import com.example.data.GraphLineStyle
 import com.example.data.ObdPid
 import com.example.ui.theme.CrimsonDanger
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -47,7 +57,8 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 /**
  * Dialog opened by tapping a sensor directly on the AA preview.
  * Shows search bar + scrollable sensor list.
- * Min/Max scale inputs are shown ONLY when invoked from the GRAPH layout (showScaleFields = true).
+ * Min/Max scale inputs and native DashPathEffect line style selector are shown ONLY
+ * when invoked from the GRAPH layout (showScaleFields = true).
  */
 @Composable
 internal fun SensorPickerDialog(
@@ -58,7 +69,7 @@ internal fun SensorPickerDialog(
     showScaleFields: Boolean = false,
     onDismiss: () -> Unit,
     onSelect: (ObdPid) -> Unit,
-    onSaveScale: (ObdPid, Float, Float) -> Unit = { _, _, _ -> }
+    onSaveGraphSettings: (ObdPid, Float, Float, GraphLineStyle) -> Unit = { _, _, _, _ -> }
 ) {
     val units = config.unitSystem
     val theme = config.themeFor(selectedPid)
@@ -69,6 +80,9 @@ internal fun SensorPickerDialog(
     }
     var maxText by remember(selectedPid, units) {
         mutableStateOf(selectedPid.formatValue(theme.maxMetric, units))
+    }
+    var lineStyle by remember(selectedPid) {
+        mutableStateOf(theme.lineStyle)
     }
     var scaleError by remember { mutableStateOf<String?>(null) }
 
@@ -131,11 +145,83 @@ internal fun SensorPickerDialog(
                     scaleError?.let {
                         Text(it, style = MaterialTheme.typography.labelSmall, color = CrimsonDanger)
                     }
+
+                    Text(
+                        text = "STILE LINEA",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val previewColor = Color(theme.graphColorArgb)
+                        GraphLineStyle.entries.forEach { style ->
+                            val selected = lineStyle == style
+                            Surface(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clickable { lineStyle = style }
+                                    .testTag("graph_line_style_${style.id}"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    }
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    val effect = remember(style) {
+                                        style.dashIntervals?.let { PathEffect.dashPathEffect(it, 0f) }
+                                    }
+                                    Canvas(
+                                        modifier = Modifier
+                                            .width(42.dp)
+                                            .height(10.dp)
+                                    ) {
+                                        drawLine(
+                                            color = previewColor,
+                                            start = Offset(0f, size.height / 2f),
+                                            end = Offset(size.width, size.height / 2f),
+                                            strokeWidth = if (style == GraphLineStyle.THICK) 11f else 5.5f,
+                                            cap = StrokeCap.Round,
+                                            pathEffect = effect
+                                        )
+                                    }
+                                    Text(
+                                        text = style.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Text(
                         text = "CAMBIA SENSORE",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
 
@@ -154,7 +240,7 @@ internal fun SensorPickerDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = if (showScaleFields) 260.dp else 360.dp)
+                        .heightIn(min = 120.dp, max = if (showScaleFields) 230.dp else 360.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(14.dp)),
                     verticalArrangement = Arrangement.spacedBy(1.dp)
@@ -248,11 +334,11 @@ internal fun SensorPickerDialog(
                         }
                         val metricMin = selectedPid.convertToMetric(parsedMin, units)
                         val metricMax = selectedPid.convertToMetric(parsedMax, units)
-                        onSaveScale(selectedPid, metricMin, metricMax)
+                        onSaveGraphSettings(selectedPid, metricMin, metricMax, lineStyle)
                     },
                     modifier = Modifier.testTag("sensor_scale_save_button")
                 ) {
-                    Text("Salva scala")
+                    Text("Salva")
                 }
             } else {
                 TextButton(onClick = onDismiss) { Text("Chiudi") }

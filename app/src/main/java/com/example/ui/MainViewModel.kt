@@ -10,6 +10,7 @@ import com.example.data.ConnectionState
 import com.example.data.DashboardConfig
 import com.example.data.DashboardPage
 import com.example.data.GattDebugInfo
+import com.example.data.GraphLineStyle
 import com.example.data.HoodSensor
 import com.example.data.ObdPid
 import com.example.data.PollingClass
@@ -184,7 +185,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepo.resetSensorThemes(targets) }
     }
 
-    fun saveSensorScale(pid: ObdPid, minMetric: Float, maxMetric: Float, applyToAllWheels: Boolean = false) {
+    fun saveSensorScale(
+        pid: ObdPid,
+        minMetric: Float,
+        maxMetric: Float,
+        lineStyle: GraphLineStyle? = null,
+        applyToAllWheels: Boolean = false
+    ) {
         val safeMax = maxMetric.coerceAtLeast(minMetric + 0.1f)
         val targets = if (applyToAllWheels) pid.wheelPeers() else listOf(pid)
         val cfg = uiState.value.config
@@ -197,7 +204,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 minMetric = minMetric,
                 maxMetric = safeMax,
                 thresholdLowMetric = newLow,
-                thresholdHighMetric = newHigh
+                thresholdHighMetric = newHigh,
+                lineStyle = lineStyle ?: current.lineStyle
             )
         }
         viewModelScope.launch { settingsRepo.saveSensorThemes(themes) }

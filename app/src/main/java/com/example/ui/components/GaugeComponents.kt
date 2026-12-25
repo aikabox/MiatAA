@@ -100,11 +100,29 @@ fun CarDisplayPreviewCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.padding(start = 4.dp)) {
-                    Text(
-                        text = "MZD CONNECT · 800×480",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    val fps = config.estimatedMaxFps()
+                    val fpsText = if (kotlin.math.abs(fps - kotlin.math.round(fps)) < 0.05f) {
+                        "${kotlin.math.round(fps).toInt()} fps"
+                    } else {
+                        String.format(java.util.Locale.US, "%.1f fps", fps)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "MZD CONNECT · 800×480",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "· ~$fpsText",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = EmeraldLive,
+                            modifier = Modifier.testTag("preview_estimated_fps")
+                        )
+                    }
                     Text(
                         text = if (onSensorTap != null) {
                             "${config.activePage.label.uppercase()} · TOCCA UN SENSORE"
