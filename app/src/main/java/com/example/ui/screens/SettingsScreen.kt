@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +39,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.BuildConfig
+import com.example.data.ApkUpdateInstaller
 import com.example.data.BleDeviceInfo
 import com.example.data.ConnectionState
 import com.example.data.ReleaseChecker
@@ -83,6 +86,7 @@ fun SettingsScreen(
     onSetDisconnectReminderEnabled: (Boolean) -> Unit,
     onSendTestNotification: () -> Boolean,
     onSelectUnits: (UnitSystem) -> Unit,
+    onSetOppoInstallerMode: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -93,6 +97,11 @@ fun SettingsScreen(
     var permissionMessage by remember { mutableStateOf<String?>(null) }
     var notifMessage by remember { mutableStateOf<String?>(null) }
     var updateState by remember { mutableStateOf<UpdateCheckResult>(UpdateCheckResult.Idle) }
+    var isDownloadingApk by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf<Float?>(null) }
+    var installStatus by remember { mutableStateOf<String?>(null) }
+    var installIsError by remember { mutableStateOf(false) }
+    var aaGuideExpanded by remember { mutableStateOf(false) }
 
     val installSource = remember(context) {
         runCatching {
@@ -167,7 +176,7 @@ fun SettingsScreen(
             Column(modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp)) {
                 Text(text = "Impostazioni", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    text = "Configurazione iniziale, promemoria OBD2, guida AA/DHU e aggiornamenti",
+                    text = "Configurazione iniziale, promemoria OBD2, guida AA e aggiornamenti",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -348,7 +357,7 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Android Auto Diagnostics + Guide (Android 13–16 & DHU honest limits)
+        // 4. Android Auto Diagnostics + Collapsible Guide (default collapsed; install source ALWAYS visible; NO DHU)
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp),
@@ -357,19 +366,37 @@ fun SettingsScreen(
                 border = BorderStroke(1.dp, (if (isPlayStoreSource) EmeraldLive else AmberWarn).copy(alpha = 0.5f))
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Collapsible header row
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { aaGuideExpanded = !aaGuideExpanded }
+                            .testTag("aa_guide_toggle"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(AppIcons.DirectionsCar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            text = "GUIDA & DIAGNOSTICA ANDROID AUTO",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(AppIcons.DirectionsCar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = "GUIDA & DIAGNOSTICA ANDROID AUTO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Icon(
+                            imageVector = if (aaGuideExpanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                            contentDescription = if (aaGuideExpanded) "Comprimi guida" else "Espandi guida",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
-                    // Real install source indicator
+                    // Always-visible real install source indicator
                     val sourceLabel = when {
                         isPlayStoreSource -> "Installer riconosciuto: Play Store (com.android.vending)"
                         installSource.isNullOrBlank() -> "Origine attuale: file APK / sideload diretto"
@@ -397,65 +424,57 @@ fun SettingsScreen(
                         )
                     }
 
-                    Text(
-                        text = "Perché MiatAA non compare su Android Auto (anche su Android 13):",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = "Per le app di categoria Navigazione (NavigationTemplate + Surface), Google Play Services controlla l'origine dell'installazione sulle auto reali anche su Android 13 e con \"Origini sconosciute\" attivo.\n\n1. Sblocca Opzioni Sviluppatore in Android Auto (tocca 10 volte Versione).\n2. Imposta \"Modalità applicazione\" su Sviluppatore e attiva \"Origini sconosciute\".\n3. Svuota cache di Android Auto e apri MiatAA sul telefono prima di collegare il cavo.\n4. Per farla riconoscere dall'auto reale usa KingInstaller / comando ADB qui sotto, oppure Google Play Internal App Sharing (unico metodo ufficialmente garantito da Google).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    AnimatedVisibility(visible = aaGuideExpanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Perché MiatAA non compare su Android Auto (anche su Android 13):",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "Per le app di categoria Navigazione (NavigationTemplate + Surface), Google Play Services controlla l'origine dell'installazione sulle auto reali anche su Android 13 e con \"Origini sconosciute\" attivo.\n\n1. Sblocca Opzioni Sviluppatore in Android Auto (tocca 10 volte Versione).\n2. Imposta \"Modalità applicazione\" su Sviluppatore e attiva \"Origini sconosciute\".\n3. Svuota cache di Android Auto e apri MiatAA sul telefono prima di collegare il cavo.\n4. Per la prima installazione usa KingInstaller (attiva Modalità Oppo se hai Oppo/Realme/OnePlus) oppure il comando ADB qui sotto.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
 
-                    CodeBlock("adb install -i \"com.android.vending\" -r MiatAA-v${BuildConfig.VERSION_NAME}-b${BuildConfig.VERSION_CODE}.apk")
+                            CodeBlock("adb install -i \"com.android.vending\" -r MiatAA-v${BuildConfig.VERSION_NAME}-b${BuildConfig.VERSION_CODE}.apk")
 
-                    Text(
-                        text = "A cosa serve il DHU (Desktop Head Unit):",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = "DHU emula uno schermo Android Auto reale sul PC via USB: è ottimo per provare grafica, layout e rotella Commander alla scrivania. Attenzione però: DHU è più permissivo e mostra anche APK sideloaded che l'auto reale nasconde, quindi per verificare la comparsa sul launcher MX-5 il test in auto resta indispensabile.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    CodeBlock("adb forward tcp:5277 tcp:5277\ndesktop-head-unit --adb")
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                ) {
+                                    Text("Batteria", maxLines = 1)
                                 }
-                            },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        ) {
-                            Text("Batteria", maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(
-                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            Uri.parse("package:${context.packageName}")
-                                        )
-                                    )
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(
+                                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    Uri.parse("package:${context.packageName}")
+                                                )
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                ) {
+                                    Text("Info app", maxLines = 1)
                                 }
-                            },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        ) {
-                            Text("Info app", maxLines = 1)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 5. Version & GitHub Releases Updates
+        // 5. Version & GitHub Releases In-App Updater (classic KingInstaller extras + Oppo mode)
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp),
@@ -474,6 +493,26 @@ fun SettingsScreen(
                         fontFamily = JetBrainsMonoFontFamily,
                         style = MaterialTheme.typography.titleMedium
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Modalità Oppo (scegli installer)", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Per Oppo, Realme e OnePlus: apre il selettore per usare l'installer stock",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = cfg.oppoInstallerMode,
+                            onCheckedChange = onSetOppoInstallerMode,
+                            modifier = Modifier.testTag("oppo_installer_mode_switch")
+                        )
+                    }
 
                     when (val res = updateState) {
                         UpdateCheckResult.Idle -> Unit
@@ -499,14 +538,81 @@ fun SettingsScreen(
                         )
                     }
 
+                    if (isDownloadingApk) {
+                        val p = downloadProgress
+                        if (p != null) {
+                            LinearProgressIndicator(
+                                progress = { p },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+
+                    installStatus?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (installIsError) CrimsonDanger else MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    val available = updateState as? UpdateCheckResult.UpdateAvailable
+                    if (available?.apkUrl != null) {
+                        Button(
+                            onClick = {
+                                if (isDownloadingApk) return@Button
+                                if (!ApkUpdateInstaller.canInstallPackages(context)) {
+                                    installIsError = false
+                                    installStatus = "Concedi \"Installa app sconosciute\" a MiatAA, poi riprova."
+                                    ApkUpdateInstaller.openUnknownSourcesSettings(context)
+                                    return@Button
+                                }
+                                isDownloadingApk = true
+                                downloadProgress = 0f
+                                installIsError = false
+                                installStatus = "Download ${available.apkName ?: "APK"}..."
+                                scope.launch {
+                                    val result = ApkUpdateInstaller.downloadApk(
+                                        context = context,
+                                        downloadUrl = available.apkUrl,
+                                        suggestedFileName = available.apkName,
+                                        onProgress = { progress -> downloadProgress = progress }
+                                    )
+                                    isDownloadingApk = false
+                                    result.onSuccess { apkFile ->
+                                        installStatus = "Avvio installazione (${if (cfg.oppoInstallerMode) "Modalità Oppo" else "classica"})..."
+                                        ApkUpdateInstaller.launchKingStyleInstall(
+                                            context = context,
+                                            apkFile = apkFile,
+                                            oppoMode = cfg.oppoInstallerMode
+                                        ).onFailure { err ->
+                                            installIsError = true
+                                            installStatus = "Errore avvio installer: ${err.localizedMessage ?: "sconosciuto"}"
+                                        }
+                                    }.onFailure { err ->
+                                        installIsError = true
+                                        installStatus = "Download fallito: ${err.localizedMessage ?: "errore di rete"}"
+                                    }
+                                }
+                            },
+                            enabled = !isDownloadingApk,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download_install_update_button")
+                        ) {
+                            Text(if (isDownloadingApk) "Download in corso..." else "Scarica e aggiorna (${available.latestTag})")
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
+                        OutlinedButton(
                             onClick = {
-                                if (updateState is UpdateCheckResult.Checking) return@Button
+                                if (updateState is UpdateCheckResult.Checking || isDownloadingApk) return@OutlinedButton
                                 updateState = UpdateCheckResult.Checking
+                                installStatus = null
                                 scope.launch {
                                     updateState = ReleaseChecker.checkLatestRelease()
                                 }

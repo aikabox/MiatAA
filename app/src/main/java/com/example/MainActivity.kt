@@ -143,14 +143,17 @@ private fun MiatAARoot(
                             state = state,
                             onSelectPage = viewModel::setActivePage,
                             onSetShowHoodSensor = viewModel::setShowHoodSensor,
-                            onSelectHoodSensor = viewModel::setHoodSensor,
+                            onSetTopViewHoodPid = viewModel::setTopViewHoodPid,
                             onSetShowIntakeTemp = viewModel::setShowIntakeTemp,
+                            onSetTopViewLeftMidPid = viewModel::setTopViewLeftMidPid,
                             onSetShowBatteryVoltage = viewModel::setShowBatteryVoltage,
+                            onSetTopViewLeftBottomPid = viewModel::setTopViewLeftBottomPid,
                             onToggleWheelMetric = viewModel::toggleWheelMetric,
                             onSelectValuesGridLayout = viewModel::setValuesGridLayout,
                             onSetSlotPid = viewModel::setSlotPid,
                             onSetGraphCount = viewModel::setGraphCount,
                             onSetGraphPid = viewModel::setGraphPid,
+                            onSaveSensorScale = viewModel::saveSensorScale,
                             onToggleSimulation = viewModel::toggleSimulation,
                             onResetPeaks = viewModel::resetPeaks,
                             onConnectSaved = viewModel::connectSaved,
@@ -187,7 +190,8 @@ private fun MiatAARoot(
                             onClearSavedDevice = viewModel::clearSavedDevice,
                             onSetDisconnectReminderEnabled = viewModel::setDisconnectReminderEnabled,
                             onSendTestNotification = viewModel::sendTestDisconnectNotification,
-                            onSelectUnits = viewModel::setUnitSystem
+                            onSelectUnits = viewModel::setUnitSystem,
+                            onSetOppoInstallerMode = viewModel::setOppoInstallerMode
                         )
                     }
                 }

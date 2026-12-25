@@ -40,6 +40,17 @@ import kotlin.math.min
  * 2. VALUES: 1 to 6 customizable numeric cards with progress bars colored by global SensorTheme.
  * 3. GRAPH: Live multi-trace oscilloscope with 1 to 4 lines colored by global SensorTheme.
  */
+sealed interface SensorHitTarget {
+    data object Hood : SensorHitTarget
+    data object IntakeTemp : SensorHitTarget
+    data object BatteryVoltage : SensorHitTarget
+    data class Wheel(val corner: String) : SensorHitTarget
+    data class ValueSlot(val slotIndex: Int) : SensorHitTarget
+    data class GraphValue(val slotIndex: Int) : SensorHitTarget
+}
+
+data class SensorHitBox(val rect: RectF, val target: SensorHitTarget)
+
 class GaugeCanvasRenderer(context: Context? = null) {
 
     private val displayTypeface: Typeface = context?.let {
@@ -92,8 +103,10 @@ class GaugeCanvasRenderer(context: Context? = null) {
         config: DashboardConfig,
         snapshot: TelemetrySnapshot,
         connectionState: ConnectionState,
-        @Suppress("UNUSED_PARAMETER") isDarkMode: Boolean
+        @Suppress("UNUSED_PARAMETER") isDarkMode: Boolean,
+        outHitBoxes: MutableList<SensorHitBox>? = null
     ) {
+        outHitBoxes?.clear()
         if (width <= 0 || height <= 0) return
 
         canvas.drawColor(colorBg)
@@ -115,7 +128,8 @@ class GaugeCanvasRenderer(context: Context? = null) {
                 bottom = bottom - padY,
                 config = config,
                 snapshot = snapshot,
-                connectionState = connectionState
+                connectionState = connectionState,
+                outHitBoxes = outHitBoxes
             )
 
             DashboardPage.VALUES -> drawValuesLayout(
@@ -126,7 +140,8 @@ class GaugeCanvasRenderer(context: Context? = null) {
                 bottom = bottom - padY,
                 config = config,
                 snapshot = snapshot,
-                connectionState = connectionState
+                connectionState = connectionState,
+                outHitBoxes = outHitBoxes
             )
 
             DashboardPage.GRAPH -> drawHighContrastGraph(
@@ -137,7 +152,8 @@ class GaugeCanvasRenderer(context: Context? = null) {
                 bottom = bottom - padY,
                 config = config,
                 snapshot = snapshot,
-                connectionState = connectionState
+                connectionState = connectionState,
+                outHitBoxes = outHitBoxes
             )
         }
     }
@@ -150,7 +166,8 @@ class GaugeCanvasRenderer(context: Context? = null) {
         bottom: Float,
         config: DashboardConfig,
         snapshot: TelemetrySnapshot,
-        connectionState: ConnectionState
+        connectionState: ConnectionState,
+        outHitBoxes: MutableList<SensorHitBox>?
     ) {
         val cw = right - left
         val ch = bottom - top
@@ -199,47 +216,50 @@ class GaugeCanvasRenderer(context: Context? = null) {
         val topWheelTextY = top + (carRect.top - top) * 0.48f
         val botWheelTextY = carRect.bottom + (bottom - carRect.bottom) * 0.52f
 
-        // 1. Optional IAT — directly in front of the nose (mid-left)
+        // 1. Optional Mid-Left sensor — in front of the nose (no '>' chevron)
         val leftCx = left + leftReserveW * 0.44f
+        val leftMaxTextW = (leftReserveW * 0.88f).coerceAtLeast(60f)
         if (config.showIntakeTemp) {
-            val iatRaw = snapshot.values[ObdPid.INTAKE_TEMP]
-            val iatColor = config.themeFor(ObdPid.INTAKE_TEMP).resolveColor(iatRaw, colorMuted)
-            val iatStr = if (iatRaw != null) "${ObdPid.INTAKE_TEMP.formatValue(iatRaw, config.unitSystem)}°" else "--°"
+            val pid = config.topViewLeftMidPid
+            val raw = snapshot.values[pid]
+            val color = config.themeFor(pid).resolveColor(raw, colorMuted)
+            val str = formatCompactTopViewValue(pid, raw, config.unitSystem)
 
             textPaint.typeface = monoTypeface
-            textPaint.textSize = (ch * 0.145f).coerceIn(28f, 68f)
-            textPaint.color = iatColor
-            canvas.drawText(iatStr, leftCx, midY + textPaint.textSize * 0.34f, textPaint)
+            val baseSize = (ch * 0.145f).coerceIn(28f, 68f)
+            textPaint.textSize = fitTextSize(str, baseSize, leftMaxTextW, 18f)
+            textPaint.color = color
+            val baselineY = midY + textPaint.textSize * 0.34f
+            canvas.drawText(str, leftCx, baselineY, textPaint)
 
-            val chevronLeft = leftCx + textPaint.measureText(iatStr) * 0.56f
-            val chevronRight = carRect.left - 8f
-            if (chevronRight - chevronLeft > 12f) {
-                val ax = (chevronLeft + chevronRight) * 0.5f
-                val ah = (ch * 0.025f).coerceIn(5f, 11f)
-                strokePaint.color = iatColor
-                strokePaint.strokeWidth = 3f
-                canvas.drawLine(ax - ah, midY - ah, ax + ah * 0.45f, midY, strokePaint)
-                canvas.drawLine(ax - ah, midY + ah, ax + ah * 0.45f, midY, strokePaint)
-            }
+            val halfW = maxOf(textPaint.measureText(str) * 0.5f + 16f, leftReserveW * 0.48f)
+            val halfH = maxOf(textPaint.textSize * 0.7f + 12f, 36f)
+            outHitBoxes?.add(SensorHitBox(RectF(leftCx - halfW, midY - halfH, leftCx + halfW, midY + halfH), SensorHitTarget.IntakeTemp))
         }
 
-        // 2. Optional Battery Voltage — bottom-left, aligned with Front-Left wheel
+        // 2. Optional Bottom-Left sensor — aligned with Front-Left wheel
         if (config.showBatteryVoltage) {
-            val voltRaw = snapshot.values[ObdPid.VOLTAGE]
-            val voltColor = config.themeFor(ObdPid.VOLTAGE).resolveColor(voltRaw, colorMuted)
-            val voltStr = if (voltRaw != null) "${ObdPid.VOLTAGE.formatValue(voltRaw, config.unitSystem)}V" else "--.-V"
+            val pid = config.topViewLeftBottomPid
+            val raw = snapshot.values[pid]
+            val color = config.themeFor(pid).resolveColor(raw, colorMuted)
+            val str = formatCompactTopViewValue(pid, raw, config.unitSystem)
             textPaint.typeface = monoTypeface
-            textPaint.textSize = (ch * 0.095f).coerceIn(20f, 38f)
-            textPaint.color = voltColor
-            canvas.drawText(voltStr, leftCx, botWheelTextY + textPaint.textSize * 0.34f, textPaint)
+            val baseSize = (ch * 0.095f).coerceIn(20f, 38f)
+            textPaint.textSize = fitTextSize(str, baseSize, leftMaxTextW, 16f)
+            textPaint.color = color
+            canvas.drawText(str, leftCx, botWheelTextY + textPaint.textSize * 0.34f, textPaint)
+
+            val halfW = maxOf(textPaint.measureText(str) * 0.5f + 14f, leftReserveW * 0.48f)
+            val halfH = maxOf(textPaint.textSize * 0.85f + 10f, 32f)
+            outHitBoxes?.add(SensorHitBox(RectF(leftCx - halfW, botWheelTextY - halfH, leftCx + halfW, botWheelTextY + halfH), SensorHitTarget.BatteryVoltage))
         }
 
-        // 3. Optional Hood Sensor — Oil Temp or Coolant Temp
+        // 3. Optional Hood Sensor — freely configurable PID
         if (config.showHoodSensor) {
-            val hoodPid = config.hoodSensor.pid
+            val hoodPid = config.topViewHoodPid
             val hoodRaw = snapshot.values[hoodPid]
             val hoodColor = config.themeFor(hoodPid).resolveColor(hoodRaw, colorMuted)
-            val hoodStr = if (hoodRaw != null) "${hoodPid.formatValue(hoodRaw, config.unitSystem)}°" else "--°"
+            val hoodStr = formatCompactTopViewValue(hoodPid, hoodRaw, config.unitSystem)
 
             val pillW = (carW * 0.255f).coerceIn(82f, 170f)
             val pillH = (carH * 0.35f).coerceIn(52f, 108f)
@@ -251,32 +271,49 @@ class GaugeCanvasRenderer(context: Context? = null) {
             canvas.drawRoundRect(rectF, pillH * 0.30f, pillH * 0.30f, strokePaint)
 
             textPaint.typeface = monoTypeface
-            textPaint.textSize = (pillH * 0.60f).coerceIn(26f, 62f)
+            val baseSize = (pillH * 0.60f).coerceIn(26f, 62f)
+            textPaint.textSize = fitTextSize(hoodStr, baseSize, pillW * 0.84f, 18f)
             textPaint.color = hoodColor
             canvas.drawText(hoodStr, hoodCx, midY + textPaint.textSize * 0.34f, textPaint)
+
+            outHitBoxes?.add(
+                SensorHitBox(
+                    RectF(rectF.left - 8f, rectF.top - 8f, rectF.right + 8f, rectF.bottom + 8f),
+                    SensorHitTarget.Hood
+                )
+            )
         }
 
         // 4. Four Wheel Values — clean typography without fender status bars
+        val wheelBoxHalfW = (carW * 0.22f).coerceIn(68f, 130f)
+        val wheelBoxHalfH = (tpmsBandH * 0.55f).coerceIn(30f, 68f)
         drawWheelMetricsBlock(
             canvas, frontWheelX, topWheelTextY, ch,
             ObdPid.TPMS_FR_P, ObdPid.TPMS_FR_T, ObdPid.WHEEL_SPD_FR,
             config, snapshot
         )
+        outHitBoxes?.add(SensorHitBox(RectF(frontWheelX - wheelBoxHalfW, topWheelTextY - wheelBoxHalfH, frontWheelX + wheelBoxHalfW, topWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("FR")))
+
         drawWheelMetricsBlock(
             canvas, frontWheelX, botWheelTextY, ch,
             ObdPid.TPMS_FL_P, ObdPid.TPMS_FL_T, ObdPid.WHEEL_SPD_FL,
             config, snapshot
         )
+        outHitBoxes?.add(SensorHitBox(RectF(frontWheelX - wheelBoxHalfW, botWheelTextY - wheelBoxHalfH, frontWheelX + wheelBoxHalfW, botWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("FL")))
+
         drawWheelMetricsBlock(
             canvas, rearWheelX, topWheelTextY, ch,
             ObdPid.TPMS_RR_P, ObdPid.TPMS_RR_T, ObdPid.WHEEL_SPD_RR,
             config, snapshot
         )
+        outHitBoxes?.add(SensorHitBox(RectF(rearWheelX - wheelBoxHalfW, topWheelTextY - wheelBoxHalfH, rearWheelX + wheelBoxHalfW, topWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("RR")))
+
         drawWheelMetricsBlock(
             canvas, rearWheelX, botWheelTextY, ch,
             ObdPid.TPMS_RL_P, ObdPid.TPMS_RL_T, ObdPid.WHEEL_SPD_RL,
             config, snapshot
         )
+        outHitBoxes?.add(SensorHitBox(RectF(rearWheelX - wheelBoxHalfW, botWheelTextY - wheelBoxHalfH, rearWheelX + wheelBoxHalfW, botWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("RL")))
     }
 
     private fun drawWheelMetricsBlock(
@@ -376,7 +413,8 @@ class GaugeCanvasRenderer(context: Context? = null) {
         bottom: Float,
         config: DashboardConfig,
         snapshot: TelemetrySnapshot,
-        connectionState: ConnectionState
+        connectionState: ConnectionState,
+        outHitBoxes: MutableList<SensorHitBox>?
     ) {
         drawMinimalStatusMarker(canvas, right, top, snapshot, connectionState)
         val totalW = right - left
@@ -390,20 +428,26 @@ class GaugeCanvasRenderer(context: Context? = null) {
                 val x = left + (totalW - cardW) * 0.5f
                 val y = top + (totalH - cardH) * 0.5f
                 drawSchematicCard(canvas, x, y, cardW, cardH, config.slotFor(0), config, snapshot)
+                outHitBoxes?.add(SensorHitBox(RectF(x, y, x + cardW, y + cardH), SensorHitTarget.ValueSlot(0)))
             }
 
             ValuesGridLayout.ROW_1X2 -> {
                 val cellW = (totalW - gap) * 0.5f
                 drawSchematicCard(canvas, left, top, cellW, totalH, config.slotFor(0), config, snapshot)
+                outHitBoxes?.add(SensorHitBox(RectF(left, top, left + cellW, top + totalH), SensorHitTarget.ValueSlot(0)))
                 drawSchematicCard(canvas, left + cellW + gap, top, cellW, totalH, config.slotFor(1), config, snapshot)
+                outHitBoxes?.add(SensorHitBox(RectF(left + cellW + gap, top, left + cellW * 2f + gap, top + totalH), SensorHitTarget.ValueSlot(1)))
             }
 
             ValuesGridLayout.TWO_PLUS_ONE -> {
                 val cellW = (totalW - gap) * 0.5f
                 val cellH = (totalH - gap) * 0.5f
                 drawSchematicCard(canvas, left, top, cellW, cellH, config.slotFor(0), config, snapshot)
+                outHitBoxes?.add(SensorHitBox(RectF(left, top, left + cellW, top + cellH), SensorHitTarget.ValueSlot(0)))
                 drawSchematicCard(canvas, left + cellW + gap, top, cellW, cellH, config.slotFor(1), config, snapshot)
+                outHitBoxes?.add(SensorHitBox(RectF(left + cellW + gap, top, left + cellW * 2f + gap, top + cellH), SensorHitTarget.ValueSlot(1)))
                 drawSchematicCard(canvas, left, top + cellH + gap, totalW, cellH, config.slotFor(2), config, snapshot)
+                outHitBoxes?.add(SensorHitBox(RectF(left, top + cellH + gap, left + totalW, top + cellH * 2f + gap), SensorHitTarget.ValueSlot(2)))
             }
 
             ValuesGridLayout.GRID_2X2 -> {
@@ -415,6 +459,7 @@ class GaugeCanvasRenderer(context: Context? = null) {
                         val x = left + col * (cellW + gap)
                         val y = top + row * (cellH + gap)
                         drawSchematicCard(canvas, x, y, cellW, cellH, config.slotFor(idx), config, snapshot)
+                        outHitBoxes?.add(SensorHitBox(RectF(x, y, x + cellW, y + cellH), SensorHitTarget.ValueSlot(idx)))
                     }
                 }
             }
@@ -428,6 +473,7 @@ class GaugeCanvasRenderer(context: Context? = null) {
                         val x = left + col * (cellW + gap)
                         val y = top + row * (cellH + gap)
                         drawSchematicCard(canvas, x, y, cellW, cellH, config.slotFor(idx), config, snapshot)
+                        outHitBoxes?.add(SensorHitBox(RectF(x, y, x + cellW, y + cellH), SensorHitTarget.ValueSlot(idx)))
                     }
                 }
             }
@@ -497,7 +543,8 @@ class GaugeCanvasRenderer(context: Context? = null) {
         bottom: Float,
         config: DashboardConfig,
         snapshot: TelemetrySnapshot,
-        connectionState: ConnectionState
+        connectionState: ConnectionState,
+        outHitBoxes: MutableList<SensorHitBox>?
     ) {
         val totalW = right - left
         val legendW = (totalW * 0.255f).coerceIn(112f, 205f)
@@ -594,6 +641,9 @@ class GaugeCanvasRenderer(context: Context? = null) {
             leftTextPaint.textSize = (cardH * 0.42f).coerceIn(18f, 36f)
             leftTextPaint.color = Color.WHITE
             canvas.drawText(pid.formatValue(snapshot.values[pid], config.unitSystem), lx + 20f, cyTop + cardH * 0.80f, leftTextPaint)
+
+            // Only the value legend card is tappable — NOT the graph lines or plot area
+            outHitBoxes?.add(SensorHitBox(RectF(lx, cyTop, right, cyTop + cardH), SensorHitTarget.GraphValue(idx)))
         }
 
         drawMinimalStatusMarker(canvas, right, top, snapshot, connectionState)
@@ -620,6 +670,27 @@ class GaugeCanvasRenderer(context: Context? = null) {
             }
             fillPaint.color = dotColor
             canvas.drawCircle(right - 8f, top + 8f, 5.5f, fillPaint)
+        }
+    }
+
+    private fun formatCompactTopViewValue(pid: ObdPid, raw: Float?, units: UnitSystem): String {
+        val formatted = pid.formatValue(raw, units)
+        val unit = pid.unitFor(units)
+        return when (unit) {
+            "°C", "°F", "°" -> if (raw != null) "$formatted°" else "--°"
+            "V" -> if (raw != null) "${formatted}V" else "--.-V"
+            "%" -> if (raw != null) "$formatted%" else "--%"
+            else -> formatted
+        }
+    }
+
+    private fun fitTextSize(text: String, preferredSize: Float, maxWidth: Float, minSize: Float): Float {
+        textPaint.textSize = preferredSize
+        val measured = textPaint.measureText(text)
+        return if (measured <= maxWidth || measured <= 0f) {
+            preferredSize
+        } else {
+            (preferredSize * (maxWidth / measured)).coerceAtLeast(minSize)
         }
     }
 

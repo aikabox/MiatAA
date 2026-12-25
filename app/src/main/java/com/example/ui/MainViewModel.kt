@@ -125,12 +125,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepo.setHoodSensor(sensor) }
     }
 
+    fun setTopViewHoodPid(pid: ObdPid) {
+        viewModelScope.launch { settingsRepo.setTopViewHoodPid(pid) }
+    }
+
     fun setShowIntakeTemp(show: Boolean) {
         viewModelScope.launch { settingsRepo.setShowIntakeTemp(show) }
     }
 
+    fun setTopViewLeftMidPid(pid: ObdPid) {
+        viewModelScope.launch { settingsRepo.setTopViewLeftMidPid(pid) }
+    }
+
     fun setShowBatteryVoltage(show: Boolean) {
         viewModelScope.launch { settingsRepo.setShowBatteryVoltage(show) }
+    }
+
+    fun setTopViewLeftBottomPid(pid: ObdPid) {
+        viewModelScope.launch { settingsRepo.setTopViewLeftBottomPid(pid) }
     }
 
     fun toggleWheelMetric(metric: WheelMetric) {
@@ -172,12 +184,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepo.resetSensorThemes(targets) }
     }
 
+    fun saveSensorScale(pid: ObdPid, minMetric: Float, maxMetric: Float, applyToAllWheels: Boolean = false) {
+        val safeMax = maxMetric.coerceAtLeast(minMetric + 0.1f)
+        val targets = if (applyToAllWheels) pid.wheelPeers() else listOf(pid)
+        val cfg = uiState.value.config
+        val themes = targets.map { peer ->
+            val current = cfg.themeFor(peer)
+            val newLow = current.thresholdLowMetric.coerceIn(minMetric, safeMax)
+            val newHigh = current.thresholdHighMetric.coerceIn(newLow, safeMax)
+            current.copy(
+                pid = peer,
+                minMetric = minMetric,
+                maxMetric = safeMax,
+                thresholdLowMetric = newLow,
+                thresholdHighMetric = newHigh
+            )
+        }
+        viewModelScope.launch { settingsRepo.saveSensorThemes(themes) }
+    }
+
     fun setAutoReconnect(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setAutoReconnect(enabled) }
     }
 
     fun setDisconnectReminderEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setDisconnectReminderEnabled(enabled) }
+    }
+
+    fun setOppoInstallerMode(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setOppoInstallerMode(enabled) }
     }
 
     fun setPollingIntervals(intervals: PollingIntervals) {

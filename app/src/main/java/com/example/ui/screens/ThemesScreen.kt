@@ -92,7 +92,7 @@ fun ThemesScreen(
                     style = MaterialTheme.typography.headlineSmall
                 )
                 Text(
-                    text = "Un profilo unico globale: colori e 2 o 3 fasce valgono su tutti i layout AA",
+                    text = "Un profilo unico globale: colori dinamici o fissi valgono su tutti i layout AA",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -150,10 +150,12 @@ fun ThemesScreen(
         items(filteredPids, key = { it.id }) { pid ->
             val theme = cfg.themeFor(pid)
             val unit = pid.unitFor(cfg.unitSystem)
-            val thresholdLabel = if (theme.bandMode == BandMode.THREE_BAND) {
-                "3 fasce · < ${pid.formatValue(theme.thresholdLowMetric, cfg.unitSystem)} | ${pid.formatValue(theme.thresholdHighMetric, cfg.unitSystem)} $unit"
-            } else {
-                "2 fasce · ≥ ${pid.formatValue(theme.thresholdHighMetric, cfg.unitSystem)} $unit"
+            val thresholdLabel = when {
+                !theme.dynamicColor -> "Colore fisso"
+                theme.bandMode == BandMode.THREE_BAND ->
+                    "3 fasce · < ${pid.formatValue(theme.thresholdLowMetric, cfg.unitSystem)} | ${pid.formatValue(theme.thresholdHighMetric, cfg.unitSystem)} $unit"
+                else ->
+                    "2 fasce · ≥ ${pid.formatValue(theme.thresholdHighMetric, cfg.unitSystem)} $unit"
             }
 
             Surface(
@@ -198,11 +200,15 @@ fun ThemesScreen(
                                 .height(6.dp)
                                 .clip(CircleShape)
                         ) {
-                            if (theme.bandMode == BandMode.THREE_BAND) {
-                                Box(Modifier.weight(1f).height(6.dp).background(Color(theme.lowColorArgb)))
+                            if (!theme.dynamicColor) {
+                                Box(Modifier.fillMaxWidth().height(6.dp).background(Color(theme.normalColorArgb)))
+                            } else {
+                                if (theme.bandMode == BandMode.THREE_BAND) {
+                                    Box(Modifier.weight(1f).height(6.dp).background(Color(theme.lowColorArgb)))
+                                }
+                                Box(Modifier.weight(1.2f).height(6.dp).background(Color(theme.normalColorArgb)))
+                                Box(Modifier.weight(1f).height(6.dp).background(Color(theme.highColorArgb)))
                             }
-                            Box(Modifier.weight(1.2f).height(6.dp).background(Color(theme.normalColorArgb)))
-                            Box(Modifier.weight(1f).height(6.dp).background(Color(theme.highColorArgb)))
                         }
                         Text(
                             text = thresholdLabel,

@@ -606,6 +606,19 @@ enum class ObdPid(
         }
     }
 
+    fun convertToMetric(value: Float, units: UnitSystem): Float = when (units) {
+        UnitSystem.METRIC -> value
+        UnitSystem.IMPERIAL -> when (this) {
+            COOLANT, OIL_TEMP, INTAKE_TEMP, CAT_TEMP,
+            TPMS_FL_T, TPMS_FR_T, TPMS_RL_T, TPMS_RR_T -> (value - 32f) * 5f / 9f
+            TPMS_FL_P, TPMS_FR_P, TPMS_RL_P, TPMS_RR_P, FUEL_RAIL_P -> value / 14.5038f
+            MAP -> value / 0.145038f
+            WHEEL_SPD_FL, WHEEL_SPD_FR, WHEEL_SPD_RL, WHEEL_SPD_RR, VEHICLE_SPEED -> value / 0.621371f
+            AFR_CMD, O2_LAMBDA -> value / 14.7f
+            else -> value
+        }
+    }
+
     fun formatValue(value: Float?, units: UnitSystem): String {
         if (value == null) return "--"
         val converted = convertFromMetric(value, units)
@@ -727,10 +740,12 @@ data class SensorTheme(
     val lowColorArgb: Int,
     val normalColorArgb: Int,
     val highColorArgb: Int,
-    val graphColorArgb: Int
+    val graphColorArgb: Int,
+    val dynamicColor: Boolean = true
 ) {
     fun resolveColor(value: Float?, mutedColor: Int): Int {
         if (value == null) return mutedColor
+        if (!dynamicColor) return normalColorArgb
         return when (bandMode) {
             BandMode.TWO_BAND -> if (value >= thresholdHighMetric) highColorArgb else normalColorArgb
             BandMode.THREE_BAND -> when {
@@ -742,7 +757,7 @@ data class SensorTheme(
     }
 
     fun isDanger(value: Float?): Boolean {
-        if (value == null) return false
+        if (value == null || !dynamicColor) return false
         return when (bandMode) {
             BandMode.TWO_BAND -> value >= thresholdHighMetric
             BandMode.THREE_BAND -> when {
@@ -931,8 +946,11 @@ data class DashboardConfig(
     // Top-down view options (4 wheels always visible; hood, IAT, voltage toggleable)
     val showHoodSensor: Boolean = true,
     val hoodSensor: HoodSensor = HoodSensor.OIL,
+    val topViewHoodPid: ObdPid = ObdPid.OIL_TEMP,
     val showIntakeTemp: Boolean = true,
+    val topViewLeftMidPid: ObdPid = ObdPid.INTAKE_TEMP,
     val showBatteryVoltage: Boolean = true,
+    val topViewLeftBottomPid: ObdPid = ObdPid.VOLTAGE,
     val wheelMetrics: Set<WheelMetric> = WheelMetric.DEFAULT_SET,
     // Values layout options (1..6 sensors)
     val valuesGridLayout: ValuesGridLayout = ValuesGridLayout.GRID_2X2,
@@ -947,6 +965,7 @@ data class DashboardConfig(
     val savedDeviceName: String? = null,
     val autoReconnect: Boolean = true,
     val disconnectReminderEnabled: Boolean = true,
+    val oppoInstallerMode: Boolean = true,
     val pollingIntervals: PollingIntervals = PollingIntervals(),
     val pidPollingOverrides: Map<ObdPid, PollingClass> = emptyMap(),
     val oilTempUseGenericPid: Boolean = false
@@ -975,9 +994,9 @@ data class DashboardConfig(
      */
     fun activeDisplayedPids(): List<ObdPid> = when (activePage) {
         DashboardPage.TOP_VIEW -> buildList {
-            if (showHoodSensor) add(hoodSensor.pid)
-            if (showIntakeTemp) add(ObdPid.INTAKE_TEMP)
-            if (showBatteryVoltage) add(ObdPid.VOLTAGE)
+            if (showHoodSensor) add(topViewHoodPid)
+            if (showIntakeTemp) add(topViewLeftMidPid)
+            if (showBatteryVoltage) add(topViewLeftBottomPid)
             if (WheelMetric.PRESSURE in wheelMetrics) addAll(ObdPid.TPMS_PRESSURE_PIDS)
             if (WheelMetric.TEMPERATURE in wheelMetrics) addAll(ObdPid.TPMS_TEMP_PIDS)
             if (WheelMetric.SPEED in wheelMetrics) addAll(ObdPid.WHEEL_SPEED_PIDS)

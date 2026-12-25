@@ -23,8 +23,11 @@ class SettingsRepository(private val context: Context) {
         // Top-down view customization
         val SHOW_HOOD_SENSOR = booleanPreferencesKey("show_hood_sensor")
         val HOOD_SENSOR = stringPreferencesKey("hood_sensor")
+        val TOP_VIEW_HOOD_PID = stringPreferencesKey("top_view_hood_pid")
         val SHOW_INTAKE_TEMP = booleanPreferencesKey("show_intake_temp")
+        val TOP_VIEW_LEFT_MID_PID = stringPreferencesKey("top_view_left_mid_pid")
         val SHOW_BATTERY_VOLTAGE = booleanPreferencesKey("show_battery_voltage")
+        val TOP_VIEW_LEFT_BOTTOM_PID = stringPreferencesKey("top_view_left_bottom_pid")
         val WHEEL_METRICS = stringPreferencesKey("wheel_metrics")
 
         // Values grid layout customization
@@ -42,6 +45,7 @@ class SettingsRepository(private val context: Context) {
         val SAVED_DEVICE_NAME = stringPreferencesKey("saved_device_name")
         val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
         val DISCONNECT_REMINDER = booleanPreferencesKey("disconnect_reminder")
+        val OPPO_INSTALLER_MODE = booleanPreferencesKey("oppo_installer_mode")
         val POLL_FAST_MS = longPreferencesKey("poll_fast_ms")
         val POLL_MEDIUM_MS = longPreferencesKey("poll_medium_ms")
         val POLL_SLOW_MS = longPreferencesKey("poll_slow_ms")
@@ -107,8 +111,12 @@ class SettingsRepository(private val context: Context) {
             unitSystem = UnitSystem.fromId(prefs[Keys.UNIT_SYSTEM]),
             showHoodSensor = prefs[Keys.SHOW_HOOD_SENSOR] ?: true,
             hoodSensor = HoodSensor.fromId(prefs[Keys.HOOD_SENSOR]),
+            topViewHoodPid = ObdPid.fromId(prefs[Keys.TOP_VIEW_HOOD_PID])
+                ?: HoodSensor.fromId(prefs[Keys.HOOD_SENSOR]).pid,
             showIntakeTemp = prefs[Keys.SHOW_INTAKE_TEMP] ?: true,
+            topViewLeftMidPid = ObdPid.fromId(prefs[Keys.TOP_VIEW_LEFT_MID_PID]) ?: ObdPid.INTAKE_TEMP,
             showBatteryVoltage = prefs[Keys.SHOW_BATTERY_VOLTAGE] ?: true,
+            topViewLeftBottomPid = ObdPid.fromId(prefs[Keys.TOP_VIEW_LEFT_BOTTOM_PID]) ?: ObdPid.VOLTAGE,
             wheelMetrics = wheelMetrics,
             valuesGridLayout = ValuesGridLayout.fromId(prefs[Keys.VALUES_GRID_LAYOUT]),
             slots = slots,
@@ -119,6 +127,7 @@ class SettingsRepository(private val context: Context) {
             savedDeviceName = prefs[Keys.SAVED_DEVICE_NAME],
             autoReconnect = prefs[Keys.AUTO_RECONNECT] ?: true,
             disconnectReminderEnabled = prefs[Keys.DISCONNECT_REMINDER] ?: true,
+            oppoInstallerMode = prefs[Keys.OPPO_INSTALLER_MODE] ?: true,
             pollingIntervals = pollingIntervals,
             pidPollingOverrides = overrides,
             oilTempUseGenericPid = prefs[Keys.OIL_GENERIC_PID] ?: false
@@ -138,15 +147,33 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setHoodSensor(sensor: HoodSensor) {
-        context.miatAADataStore.edit { it[Keys.HOOD_SENSOR] = sensor.id }
+        context.miatAADataStore.edit {
+            it[Keys.HOOD_SENSOR] = sensor.id
+            it[Keys.TOP_VIEW_HOOD_PID] = sensor.pid.id
+        }
+    }
+
+    suspend fun setTopViewHoodPid(pid: ObdPid) {
+        context.miatAADataStore.edit { prefs ->
+            prefs[Keys.TOP_VIEW_HOOD_PID] = pid.id
+            HoodSensor.entries.firstOrNull { it.pid == pid }?.let { prefs[Keys.HOOD_SENSOR] = it.id }
+        }
     }
 
     suspend fun setShowIntakeTemp(show: Boolean) {
         context.miatAADataStore.edit { it[Keys.SHOW_INTAKE_TEMP] = show }
     }
 
+    suspend fun setTopViewLeftMidPid(pid: ObdPid) {
+        context.miatAADataStore.edit { it[Keys.TOP_VIEW_LEFT_MID_PID] = pid.id }
+    }
+
     suspend fun setShowBatteryVoltage(show: Boolean) {
         context.miatAADataStore.edit { it[Keys.SHOW_BATTERY_VOLTAGE] = show }
+    }
+
+    suspend fun setTopViewLeftBottomPid(pid: ObdPid) {
+        context.miatAADataStore.edit { it[Keys.TOP_VIEW_LEFT_BOTTOM_PID] = pid.id }
     }
 
     suspend fun setWheelMetrics(metrics: Set<WheelMetric>) {
@@ -213,6 +240,10 @@ class SettingsRepository(private val context: Context) {
         context.miatAADataStore.edit { it[Keys.DISCONNECT_REMINDER] = enabled }
     }
 
+    suspend fun setOppoInstallerMode(enabled: Boolean) {
+        context.miatAADataStore.edit { it[Keys.OPPO_INSTALLER_MODE] = enabled }
+    }
+
     suspend fun setPollingIntervals(intervals: PollingIntervals) {
         context.miatAADataStore.edit { prefs ->
             prefs[Keys.POLL_FAST_MS] = intervals.fastMs.coerceIn(100L, 2000L)
@@ -247,7 +278,8 @@ class SettingsRepository(private val context: Context) {
         theme.lowColorArgb,
         theme.normalColorArgb,
         theme.highColorArgb,
-        theme.graphColorArgb
+        theme.graphColorArgb,
+        theme.dynamicColor
     ).joinToString("|")
 
     private fun decodeSensorTheme(pid: ObdPid, raw: String): SensorTheme? {
@@ -258,6 +290,7 @@ class SettingsRepository(private val context: Context) {
         val max = (parts[2].toFloatOrNull() ?: fallback.maxMetric).coerceAtLeast(min + 0.1f)
         val low = (parts[3].toFloatOrNull() ?: fallback.thresholdLowMetric).coerceIn(min, max)
         val high = (parts[4].toFloatOrNull() ?: fallback.thresholdHighMetric).coerceIn(low, max)
+        val dynamic = if (parts.size >= 10) parts[9].toBooleanStrictOrNull() ?: true else true
         return SensorTheme(
             pid = pid,
             bandMode = BandMode.fromId(parts[0]),
@@ -268,7 +301,8 @@ class SettingsRepository(private val context: Context) {
             lowColorArgb = parts[5].toIntOrNull() ?: fallback.lowColorArgb,
             normalColorArgb = parts[6].toIntOrNull() ?: fallback.normalColorArgb,
             highColorArgb = parts[7].toIntOrNull() ?: fallback.highColorArgb,
-            graphColorArgb = parts[8].toIntOrNull() ?: fallback.graphColorArgb
+            graphColorArgb = parts[8].toIntOrNull() ?: fallback.graphColorArgb,
+            dynamicColor = dynamic
         )
     }
 }

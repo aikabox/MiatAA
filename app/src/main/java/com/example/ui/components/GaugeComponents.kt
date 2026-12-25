@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +48,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.car.GaugeCanvasRenderer
+import com.example.car.SensorHitBox
+import com.example.car.SensorHitTarget
 import com.example.data.ConnectionState
 import com.example.data.DashboardConfig
 import com.example.data.ObdPid
@@ -65,13 +69,15 @@ fun CarDisplayPreviewCard(
     snapshot: TelemetrySnapshot,
     connectionState: ConnectionState,
     onEditLayout: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSensorTap: ((SensorHitTarget) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val renderer = remember(context) { GaugeCanvasRenderer(context) }
     val previewBitmap = remember { Bitmap.createBitmap(800, 480, Bitmap.Config.ARGB_8888) }
     val previewCanvas = remember(previewBitmap) { AndroidCanvas(previewBitmap) }
     val visibleRect = remember { Rect(0, 0, 800, 420) }
+    val hitBoxes = remember { mutableListOf<SensorHitBox>() }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -100,7 +106,11 @@ fun CarDisplayPreviewCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = config.activePage.label.uppercase(),
+                        text = if (onSensorTap != null) {
+                            "${config.activePage.label.uppercase()} · TOCCA UN SENSORE"
+                        } else {
+                            config.activePage.label.uppercase()
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -124,6 +134,26 @@ fun CarDisplayPreviewCard(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.Black)
                     .border(1.dp, Color(0xFF1F2B3D), RoundedCornerShape(14.dp))
+                    .then(
+                        if (onSensorTap != null) {
+                            Modifier
+                                .pointerInput(onSensorTap) {
+                                    detectTapGestures { offset ->
+                                        if (size.width <= 0 || size.height <= 0) return@detectTapGestures
+                                        val cx = offset.x / size.width.toFloat() * 800f
+                                        val cy = offset.y / size.height.toFloat() * 480f
+                                        if (cy > 420f) return@detectTapGestures
+                                        val hit = hitBoxes
+                                            .filter { it.rect.contains(cx, cy) }
+                                            .minByOrNull { it.rect.width() * it.rect.height() }
+                                        hit?.let { onSensorTap(it.target) }
+                                    }
+                                }
+                                .testTag("aa_interactive_preview")
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     renderer.render(
@@ -134,7 +164,8 @@ fun CarDisplayPreviewCard(
                         config = config,
                         snapshot = snapshot,
                         connectionState = connectionState,
-                        isDarkMode = true
+                        isDarkMode = true,
+                        outHitBoxes = if (onSensorTap != null) hitBoxes else null
                     )
                     snapshot.timestampMs.let {
                         drawImage(

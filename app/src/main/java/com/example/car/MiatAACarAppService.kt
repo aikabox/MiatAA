@@ -7,8 +7,7 @@ import androidx.car.app.validation.HostValidator
 
 /**
  * Android Auto CarAppService entry point.
- * Uses ALLOW_ALL_HOSTS_VALIDATOR in developer/debug builds so it works seamlessly with
- * Android Auto Developer Mode ("Origini sconosciute") and the Desktop Head Unit (DHU).
+ * Uses ALLOW_ALL_HOSTS_VALIDATOR so it works seamlessly with Android Auto Developer Mode ("Origini sconosciute").
  */
 class MiatAACarAppService : CarAppService() {
 

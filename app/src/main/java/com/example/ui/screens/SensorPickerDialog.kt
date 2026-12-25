@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
@@ -35,15 +36,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.DashboardConfig
 import com.example.data.ObdPid
+import com.example.ui.theme.CrimsonDanger
 import com.example.ui.theme.JetBrainsMonoFontFamily
 
 /**
- * Focused sensor picker dialog: ONLY a search input at the top and a scrollable list of sensors.
- * Color & threshold editing lives exclusively in the global Temi tab.
+ * Dialog opened by tapping a sensor directly on the AA preview.
+ * Shows search bar + scrollable sensor list.
+ * Min/Max scale inputs are shown ONLY when invoked from the GRAPH layout (showScaleFields = true).
  */
 @Composable
 internal fun SensorPickerDialog(
@@ -51,9 +55,23 @@ internal fun SensorPickerDialog(
     selectedPid: ObdPid,
     config: DashboardConfig,
     allowedPids: List<ObdPid> = ObdPid.entries,
+    showScaleFields: Boolean = false,
     onDismiss: () -> Unit,
-    onSelect: (ObdPid) -> Unit
+    onSelect: (ObdPid) -> Unit,
+    onSaveScale: (ObdPid, Float, Float) -> Unit = { _, _, _ -> }
 ) {
+    val units = config.unitSystem
+    val theme = config.themeFor(selectedPid)
+    val unitLabel = selectedPid.unitFor(units)
+
+    var minText by remember(selectedPid, units) {
+        mutableStateOf(selectedPid.formatValue(theme.minMetric, units))
+    }
+    var maxText by remember(selectedPid, units) {
+        mutableStateOf(selectedPid.formatValue(theme.maxMetric, units))
+    }
+    var scaleError by remember { mutableStateOf<String?>(null) }
+
     var query by remember { mutableStateOf("") }
     val filtered = remember(query, allowedPids) {
         val q = query.trim().lowercase()
@@ -71,6 +89,56 @@ internal fun SensorPickerDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (showScaleFields) {
+                    Text(
+                        text = "SCALA ${selectedPid.shortLabel} ($unitLabel)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = minText,
+                            onValueChange = {
+                                minText = it
+                                scaleError = null
+                            },
+                            label = { Text("Min") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sensor_scale_min_input")
+                        )
+                        OutlinedTextField(
+                            value = maxText,
+                            onValueChange = {
+                                maxText = it
+                                scaleError = null
+                            },
+                            label = { Text("Max") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sensor_scale_max_input")
+                        )
+                    }
+                    scaleError?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = CrimsonDanger)
+                    }
+                    Text(
+                        text = "CAMBIA SENSORE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -86,7 +154,7 @@ internal fun SensorPickerDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 360.dp)
+                        .heightIn(min = 120.dp, max = if (showScaleFields) 260.dp else 360.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(14.dp)),
                     verticalArrangement = Arrangement.spacedBy(1.dp)
@@ -96,7 +164,7 @@ internal fun SensorPickerDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(24.dp),
+                                    .padding(20.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -159,8 +227,36 @@ internal fun SensorPickerDialog(
                 }
             }
         },
+        dismissButton = if (showScaleFields) {
+            { TextButton(onClick = onDismiss) { Text("Chiudi") } }
+        } else {
+            null
+        },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Chiudi") }
+            if (showScaleFields) {
+                TextButton(
+                    onClick = {
+                        val parsedMin = minText.trim().replace(',', '.').toFloatOrNull()
+                        val parsedMax = maxText.trim().replace(',', '.').toFloatOrNull()
+                        if (parsedMin == null || parsedMax == null) {
+                            scaleError = "Inserisci valori numerici validi."
+                            return@TextButton
+                        }
+                        if (parsedMax <= parsedMin) {
+                            scaleError = "Max deve essere maggiore di Min."
+                            return@TextButton
+                        }
+                        val metricMin = selectedPid.convertToMetric(parsedMin, units)
+                        val metricMax = selectedPid.convertToMetric(parsedMax, units)
+                        onSaveScale(selectedPid, metricMin, metricMax)
+                    },
+                    modifier = Modifier.testTag("sensor_scale_save_button")
+                ) {
+                    Text("Salva scala")
+                }
+            } else {
+                TextButton(onClick = onDismiss) { Text("Chiudi") }
+            }
         }
     )
 }

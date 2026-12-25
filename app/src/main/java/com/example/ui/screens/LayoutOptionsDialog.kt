@@ -21,7 +21,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.DashboardConfig
 import com.example.data.DashboardPage
-import com.example.data.HoodSensor
 import com.example.data.ValuesGridLayout
 import com.example.data.WheelMetric
 import com.example.ui.theme.AmberWarn
@@ -34,7 +33,6 @@ import com.example.ui.theme.AmberWarn
 internal fun LayoutOptionsDialog(
     config: DashboardConfig,
     onSetShowHoodSensor: (Boolean) -> Unit,
-    onSelectHoodSensor: (HoodSensor) -> Unit,
     onSetShowIntakeTemp: (Boolean) -> Unit,
     onSetShowBatteryVoltage: (Boolean) -> Unit,
     onToggleWheelMetric: (WheelMetric) -> Unit,
@@ -51,48 +49,32 @@ internal fun LayoutOptionsDialog(
                     DashboardPage.TOP_VIEW -> {
                         ToggleOptionRow(
                             title = "Sensore sul cofano",
-                            subtitle = if (config.showHoodSensor) config.hoodSensor.label else "Nascosto",
+                            subtitle = if (config.showHoodSensor) config.topViewHoodPid.label else "Nascosto",
                             checked = config.showHoodSensor,
                             onCheckedChange = onSetShowHoodSensor,
                             testTag = "toggle_show_hood"
                         )
-                        if (config.showHoodSensor) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                HoodSensor.entries.forEach { sensor ->
-                                    FilterChip(
-                                        selected = config.hoodSensor == sensor,
-                                        onClick = { onSelectHoodSensor(sensor) },
-                                        label = { Text(sensor.label) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("hood_chip_${sensor.id}"),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.primary
-                                        )
-                                    )
-                                }
-                            }
-                        }
 
                         ToggleOptionRow(
-                            title = "Aria aspirata (IAT)",
-                            subtitle = "Davanti al muso (sinistra)",
+                            title = "Sensore sinistra (alto)",
+                            subtitle = if (config.showIntakeTemp) config.topViewLeftMidPid.label else "Nascosto",
                             checked = config.showIntakeTemp,
                             onCheckedChange = onSetShowIntakeTemp,
                             testTag = "toggle_show_iat"
                         )
 
                         ToggleOptionRow(
-                            title = "Tensione batteria",
-                            subtitle = "In basso a sinistra",
+                            title = "Sensore sinistra (basso)",
+                            subtitle = if (config.showBatteryVoltage) config.topViewLeftBottomPid.label else "Nascosto",
                             checked = config.showBatteryVoltage,
                             onCheckedChange = onSetShowBatteryVoltage,
                             testTag = "toggle_show_battery"
+                        )
+
+                        Text(
+                            text = "Tocca uno dei 3 campi nell'anteprima per scegliere qualsiasi sensore.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -191,7 +173,7 @@ internal fun LayoutOptionsDialog(
                             }
                         }
                         Text(
-                            text = "Tocca una linea nella schermata AA per cambiare sensore. Colore e scala di ciascun sensore si regolano in Temi.",
+                            text = "Tocca un valore a destra nell'anteprima per cambiare sensore e regolare la scala Min/Max. I colori si regolano in Temi.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
