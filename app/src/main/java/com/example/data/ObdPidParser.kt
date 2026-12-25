@@ -50,7 +50,7 @@ object ObdPidParser {
                 (((a * 256) + b) / 100f) - 40f
             }
             // Standard Mode 01 temperatures: A - 40 [°C]
-            ObdPid.COOLANT, ObdPid.INTAKE_TEMP, ObdPid.AMBIENT_TEMP -> {
+            ObdPid.COOLANT, ObdPid.INTAKE_TEMP -> {
                 val a = readOneByte(dataHex) ?: return null
                 (a - 40).toFloat()
             }

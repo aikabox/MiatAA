@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- On-demand GitHub Releases update check (aikabox/MiatAA) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Bluetooth Low Energy (Android 12+ and legacy API 24-30) -->
     <uses-permission
         android:name="android.permission.BLUETOOTH"

@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,7 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -41,7 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.example.car.GaugeCanvasRenderer
 import com.example.data.ConnectionState
 import com.example.data.DashboardConfig
-import com.example.data.GaugeSlotConfig
+import com.example.data.ObdPid
 import com.example.data.TelemetrySnapshot
 import com.example.ui.theme.AmberWarn
 import com.example.ui.theme.CrimsonDanger
@@ -50,21 +57,21 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 
 /**
  * Pixel-accurate 800x480 (5:3) MZD Connect preview card backed by the exact same
- * GaugeCanvasRenderer used on Android Auto. Renders into a real 800x480 offscreen Bitmap
- * with an Android Auto Coolwalk dock area simulation so legibility matches the real 7" screen.
+ * GaugeCanvasRenderer used on Android Auto, with an edit pencil button in the top-right corner.
  */
 @Composable
 fun CarDisplayPreviewCard(
     config: DashboardConfig,
     snapshot: TelemetrySnapshot,
     connectionState: ConnectionState,
+    onEditLayout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val renderer = remember(context) { GaugeCanvasRenderer(context) }
     val previewBitmap = remember { Bitmap.createBitmap(800, 480, Bitmap.Config.ARGB_8888) }
     val previewCanvas = remember(previewBitmap) { AndroidCanvas(previewBitmap) }
-    val visibleRect = remember { Rect(0, 0, 800, 420) } // Simulate 60px AA bottom/nav bar margin
+    val visibleRect = remember { Rect(0, 0, 800, 420) }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -80,26 +87,36 @@ fun CarDisplayPreviewCard(
         ),
         tonalElevation = 4.dp
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "MZD CONNECT · 800×480 REALE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = config.activePage.label.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Column(modifier = Modifier.padding(start = 4.dp)) {
+                    Text(
+                        text = "MZD CONNECT · 800×480",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = config.activePage.label.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                IconButton(
+                    onClick = onEditLayout,
+                    modifier = Modifier.testTag("edit_layout_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Modifica opzioni layout",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
-            Spacer(Modifier.height(6.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -109,7 +126,6 @@ fun CarDisplayPreviewCard(
                     .border(1.dp, Color(0xFF1F2B3D), RoundedCornerShape(14.dp))
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    // Render exactly at 800x480 hardware pixels to faithfully preview MX-5 ND2 clarity
                     renderer.render(
                         canvas = previewCanvas,
                         width = 800,
@@ -120,7 +136,6 @@ fun CarDisplayPreviewCard(
                         connectionState = connectionState,
                         isDarkMode = true
                     )
-                    // Trigger snapshot draw on Compose Canvas
                     snapshot.timestampMs.let {
                         drawImage(
                             image = previewBitmap.asImageBitmap(),
@@ -129,7 +144,6 @@ fun CarDisplayPreviewCard(
                         )
                     }
                 }
-                // Subtle simulated Android Auto bottom bar indicator (60px / 480px = 12.5%)
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -158,12 +172,12 @@ fun StatusPill(
 ) {
     val (color, label) = when {
         isSimulationMode -> AmberWarn to "Demo"
-        connectionState is ConnectionState.Connected -> EmeraldLive to "Connesso"
-        connectionState is ConnectionState.Initializing -> MaterialTheme.colorScheme.primary to "Init ELM327"
+        connectionState is ConnectionState.Connected -> EmeraldLive to "BLE Live"
+        connectionState is ConnectionState.Initializing -> MaterialTheme.colorScheme.primary to "Init ELM"
         connectionState is ConnectionState.Connecting -> MaterialTheme.colorScheme.primary to "Connessione..."
         connectionState is ConnectionState.Scanning -> MaterialTheme.colorScheme.primary to "Scansione..."
         connectionState is ConnectionState.Error -> CrimsonDanger to "Errore BLE"
-        else -> MaterialTheme.colorScheme.onSurfaceVariant to "Non connesso"
+        else -> MaterialTheme.colorScheme.onSurfaceVariant to "BLE Off"
     }
 
     Row(
@@ -193,45 +207,35 @@ fun StatusPill(
 
 @Composable
 fun TelemetryReadoutTile(
-    slot: GaugeSlotConfig,
+    pid: ObdPid,
     config: DashboardConfig,
     snapshot: TelemetrySnapshot,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    subtitleOverride: String? = null,
+    useGraphColor: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
-    val raw = snapshot.values[slot.pid]
-    val peak = snapshot.peaks[slot.pid]
-    val accentColor = when {
-        raw == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        slot.pid == com.example.data.ObdPid.OIL_TEMP -> when {
-            raw < config.oilColdMaxC -> Color(slot.warningColorArgb)
-            raw <= config.oilHotMinC -> Color(slot.normalColorArgb)
-            else -> Color(slot.dangerColorArgb)
-        }
-        slot.pid in com.example.data.ObdPid.TPMS_PRESSURE_PIDS -> when {
-            raw < config.tpmsMinBar -> Color(slot.dangerColorArgb)
-            raw <= config.tpmsMaxBar -> Color(slot.normalColorArgb)
-            else -> Color(slot.warningColorArgb)
-        }
-        raw >= slot.dangerMetric -> Color(slot.dangerColorArgb)
-        raw >= slot.warningMetric -> Color(slot.warningColorArgb)
-        else -> Color(slot.normalColorArgb)
-    }
-    val isDanger = when {
-        raw == null -> false
-        slot.pid == com.example.data.ObdPid.OIL_TEMP -> raw > config.oilHotMinC
-        slot.pid in com.example.data.ObdPid.TPMS_PRESSURE_PIDS -> raw < config.tpmsMinBar
-        else -> raw >= slot.dangerMetric
-    }
-    val span = (slot.maxMetric - slot.minMetric).coerceAtLeast(0.01f)
-    val progress = if (raw != null) ((raw - slot.minMetric) / span).coerceIn(0f, 1f) else 0f
+    val theme = config.themeFor(pid)
+    val raw = snapshot.values[pid]
+    val peak = snapshot.peaks[pid]
+    val mutedArgb = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+    val accentColor = Color(
+        if (useGraphColor) theme.graphColorArgb
+        else theme.resolveColor(raw, mutedArgb)
+    )
+    val isDanger = !useGraphColor && theme.isDanger(raw)
+    val progress = theme.progressFraction(raw)
+
+    val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
 
     Surface(
-        modifier = modifier,
+        modifier = modifier.then(clickModifier),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(
             1.dp,
             if (isDanger) accentColor.copy(alpha = 0.65f)
+            else if (useGraphColor) accentColor.copy(alpha = 0.4f)
             else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
@@ -241,21 +245,29 @@ fun TelemetryReadoutTile(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (useGraphColor) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(accentColor))
+                    }
+                    Text(
+                        text = pid.shortLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
                 Text(
-                    text = slot.pid.shortLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-                Text(
-                    text = slot.pid.unitFor(config.unitSystem),
+                    text = pid.unitFor(config.unitSystem),
                     style = MaterialTheme.typography.labelSmall,
                     color = accentColor
                 )
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = slot.pid.formatValue(raw, config.unitSystem),
+                text = pid.formatValue(raw, config.unitSystem),
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 26.sp,
@@ -279,7 +291,9 @@ fun TelemetryReadoutTile(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = if (peak != null) "Picco: ${slot.pid.formatValue(peak, config.unitSystem)} ${slot.pid.unitFor(config.unitSystem)}" else slot.pid.label,
+                text = subtitleOverride
+                    ?: if (peak != null) "Picco: ${pid.formatValue(peak, config.unitSystem)} ${pid.unitFor(config.unitSystem)}"
+                    else pid.label,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

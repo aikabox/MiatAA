@@ -5,7 +5,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -19,12 +18,13 @@ class SettingsRepository(private val context: Context) {
 
     private object Keys {
         val ACTIVE_PAGE = stringPreferencesKey("active_page")
-        val GAUGE_STYLE = stringPreferencesKey("gauge_style")
-        val GAUGE_THEME = stringPreferencesKey("gauge_theme")
         val UNIT_SYSTEM = stringPreferencesKey("unit_system")
 
         // Top-down view customization
+        val SHOW_HOOD_SENSOR = booleanPreferencesKey("show_hood_sensor")
         val HOOD_SENSOR = stringPreferencesKey("hood_sensor")
+        val SHOW_INTAKE_TEMP = booleanPreferencesKey("show_intake_temp")
+        val SHOW_BATTERY_VOLTAGE = booleanPreferencesKey("show_battery_voltage")
         val WHEEL_METRICS = stringPreferencesKey("wheel_metrics")
 
         // Values grid layout customization
@@ -33,19 +33,15 @@ class SettingsRepository(private val context: Context) {
         // Graph customization (up to 4 traces)
         val GRAPH_COUNT = intPreferencesKey("graph_count")
         val GRAPH_PIDS = stringPreferencesKey("graph_pids")
-        val GRAPH_COLORS = stringPreferencesKey("graph_colors")
 
-        // Thresholds
-        val TPMS_MIN_BAR = floatPreferencesKey("tpms_min_bar")
-        val TPMS_MAX_BAR = floatPreferencesKey("tpms_max_bar")
-        val OIL_COLD_MAX_C = floatPreferencesKey("oil_cold_max_c")
-        val OIL_HOT_MIN_C = floatPreferencesKey("oil_hot_min_c")
+        // Oil temp generic PID option
         val OIL_GENERIC_PID = booleanPreferencesKey("oil_generic_pid")
 
-        // BLE & 3-tier configurable polling intervals + per-PID class overrides
+        // BLE, reminder & 3-tier configurable polling
         val SAVED_DEVICE_ADDRESS = stringPreferencesKey("saved_device_address")
         val SAVED_DEVICE_NAME = stringPreferencesKey("saved_device_name")
         val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
+        val DISCONNECT_REMINDER = booleanPreferencesKey("disconnect_reminder")
         val POLL_FAST_MS = longPreferencesKey("poll_fast_ms")
         val POLL_MEDIUM_MS = longPreferencesKey("poll_medium_ms")
         val POLL_SLOW_MS = longPreferencesKey("poll_slow_ms")
@@ -53,34 +49,15 @@ class SettingsRepository(private val context: Context) {
         val PID_CLASS_OVERRIDES = stringPreferencesKey("pid_class_overrides")
 
         fun slotPid(index: Int) = stringPreferencesKey("slot_${index}_pid")
-        fun slotMin(index: Int) = stringPreferencesKey("slot_${index}_min")
-        fun slotMax(index: Int) = stringPreferencesKey("slot_${index}_max")
-        fun slotWarn(index: Int) = stringPreferencesKey("slot_${index}_warn")
-        fun slotDanger(index: Int) = stringPreferencesKey("slot_${index}_danger")
-        fun slotNormalColor(index: Int) = intPreferencesKey("slot_${index}_normal_color")
-        fun slotWarnColor(index: Int) = intPreferencesKey("slot_${index}_warn_color")
-        fun slotDangerColor(index: Int) = intPreferencesKey("slot_${index}_danger_color")
+        fun sensorTheme(pidId: String) = stringPreferencesKey("sensor_theme_$pidId")
     }
 
     val configFlow: Flow<DashboardConfig> = context.miatAADataStore.data.map { prefs ->
-        val defaults = DashboardConfig.defaultSlots()
-        val slots = defaults.mapIndexed { index, defaultSlot ->
+        val defaultSlots = DashboardConfig.defaultSlots()
+        val slots = defaultSlots.mapIndexed { index, defaultSlot ->
+            // Safe fallback if a legacy slot pointed to the removed AMBIENT_TEMP PID
             val pid = ObdPid.fromId(prefs[Keys.slotPid(index)]) ?: defaultSlot.pid
-            val min = prefs[Keys.slotMin(index)]?.toFloatOrNull() ?: pid.defaultMin
-            val max = (prefs[Keys.slotMax(index)]?.toFloatOrNull() ?: pid.defaultMax).coerceAtLeast(min + 0.1f)
-            val warn = (prefs[Keys.slotWarn(index)]?.toFloatOrNull() ?: pid.defaultWarning).coerceIn(min, max)
-            val danger = (prefs[Keys.slotDanger(index)]?.toFloatOrNull() ?: pid.defaultDanger).coerceIn(min, max)
-            GaugeSlotConfig(
-                slotIndex = index,
-                pid = pid,
-                minMetric = min,
-                maxMetric = max,
-                warningMetric = warn,
-                dangerMetric = danger,
-                normalColorArgb = prefs[Keys.slotNormalColor(index)] ?: GaugeSlotConfig.defaultNormalColor(pid),
-                warningColorArgb = prefs[Keys.slotWarnColor(index)] ?: 0xFFFFB300.toInt(),
-                dangerColorArgb = prefs[Keys.slotDangerColor(index)] ?: 0xFFFF3D57.toInt()
-            )
+            GaugeSlotConfig(slotIndex = index, pid = pid)
         }
 
         val defaultGraphPids = DashboardConfig.defaultGraphPids()
@@ -90,15 +67,6 @@ class SettingsRepository(private val context: Context) {
             .orEmpty()
         val graphPids = (0..3).map { i ->
             storedGraphPids.getOrElse(i) { defaultGraphPids[i] }
-        }
-
-        val defaultGraphColors = TelemetryPalette.defaultGraphColors
-        val storedGraphColors = prefs[Keys.GRAPH_COLORS]
-            ?.split(",")
-            ?.mapNotNull { it.trim().toIntOrNull() }
-            .orEmpty()
-        val graphColors = (0..3).map { i ->
-            storedGraphColors.getOrElse(i) { defaultGraphColors[i] }
         }
 
         val wheelMetrics = prefs[Keys.WHEEL_METRICS]
@@ -120,6 +88,13 @@ class SettingsRepository(private val context: Context) {
             ?.toMap()
             .orEmpty()
 
+        val sensorThemes = buildMap {
+            ObdPid.entries.forEach { pid ->
+                val raw = prefs[Keys.sensorTheme(pid.id)] ?: return@forEach
+                decodeSensorTheme(pid, raw)?.let { put(pid, it) }
+            }
+        }
+
         val pollingIntervals = PollingIntervals(
             fastMs = (prefs[Keys.POLL_FAST_MS] ?: 250L).coerceIn(100L, 2000L),
             mediumMs = (prefs[Keys.POLL_MEDIUM_MS] ?: 1500L).coerceIn(400L, 10_000L),
@@ -129,23 +104,21 @@ class SettingsRepository(private val context: Context) {
 
         DashboardConfig(
             activePage = DashboardPage.fromId(prefs[Keys.ACTIVE_PAGE]),
-            style = GaugeStyle.fromId(prefs[Keys.GAUGE_STYLE]),
-            theme = GaugeTheme.fromId(prefs[Keys.GAUGE_THEME]),
             unitSystem = UnitSystem.fromId(prefs[Keys.UNIT_SYSTEM]),
+            showHoodSensor = prefs[Keys.SHOW_HOOD_SENSOR] ?: true,
             hoodSensor = HoodSensor.fromId(prefs[Keys.HOOD_SENSOR]),
+            showIntakeTemp = prefs[Keys.SHOW_INTAKE_TEMP] ?: true,
+            showBatteryVoltage = prefs[Keys.SHOW_BATTERY_VOLTAGE] ?: true,
             wheelMetrics = wheelMetrics,
             valuesGridLayout = ValuesGridLayout.fromId(prefs[Keys.VALUES_GRID_LAYOUT]),
             slots = slots,
             graphCount = (prefs[Keys.GRAPH_COUNT] ?: 3).coerceIn(1, 4),
             graphPids = graphPids,
-            graphColors = graphColors,
-            tpmsMinBar = prefs[Keys.TPMS_MIN_BAR] ?: 2.00f,
-            tpmsMaxBar = prefs[Keys.TPMS_MAX_BAR] ?: 2.10f,
-            oilColdMaxC = prefs[Keys.OIL_COLD_MAX_C] ?: 75f,
-            oilHotMinC = prefs[Keys.OIL_HOT_MIN_C] ?: 115f,
+            sensorThemes = sensorThemes,
             savedDeviceAddress = prefs[Keys.SAVED_DEVICE_ADDRESS],
             savedDeviceName = prefs[Keys.SAVED_DEVICE_NAME],
             autoReconnect = prefs[Keys.AUTO_RECONNECT] ?: true,
+            disconnectReminderEnabled = prefs[Keys.DISCONNECT_REMINDER] ?: true,
             pollingIntervals = pollingIntervals,
             pidPollingOverrides = overrides,
             oilTempUseGenericPid = prefs[Keys.OIL_GENERIC_PID] ?: false
@@ -156,20 +129,24 @@ class SettingsRepository(private val context: Context) {
         context.miatAADataStore.edit { it[Keys.ACTIVE_PAGE] = page.id }
     }
 
-    suspend fun setStyle(style: GaugeStyle) {
-        context.miatAADataStore.edit { it[Keys.GAUGE_STYLE] = style.id }
-    }
-
-    suspend fun setTheme(theme: GaugeTheme) {
-        context.miatAADataStore.edit { it[Keys.GAUGE_THEME] = theme.id }
-    }
-
     suspend fun setUnitSystem(units: UnitSystem) {
         context.miatAADataStore.edit { it[Keys.UNIT_SYSTEM] = units.id }
     }
 
+    suspend fun setShowHoodSensor(show: Boolean) {
+        context.miatAADataStore.edit { it[Keys.SHOW_HOOD_SENSOR] = show }
+    }
+
     suspend fun setHoodSensor(sensor: HoodSensor) {
         context.miatAADataStore.edit { it[Keys.HOOD_SENSOR] = sensor.id }
+    }
+
+    suspend fun setShowIntakeTemp(show: Boolean) {
+        context.miatAADataStore.edit { it[Keys.SHOW_INTAKE_TEMP] = show }
+    }
+
+    suspend fun setShowBatteryVoltage(show: Boolean) {
+        context.miatAADataStore.edit { it[Keys.SHOW_BATTERY_VOLTAGE] = show }
     }
 
     suspend fun setWheelMetrics(metrics: Set<WheelMetric>) {
@@ -183,17 +160,8 @@ class SettingsRepository(private val context: Context) {
         context.miatAADataStore.edit { it[Keys.VALUES_GRID_LAYOUT] = layout.id }
     }
 
-    suspend fun updateSlot(slot: GaugeSlotConfig) {
-        context.miatAADataStore.edit { prefs ->
-            prefs[Keys.slotPid(slot.slotIndex)] = slot.pid.id
-            prefs[Keys.slotMin(slot.slotIndex)] = slot.minMetric.toString()
-            prefs[Keys.slotMax(slot.slotIndex)] = slot.maxMetric.toString()
-            prefs[Keys.slotWarn(slot.slotIndex)] = slot.warningMetric.toString()
-            prefs[Keys.slotDanger(slot.slotIndex)] = slot.dangerMetric.toString()
-            prefs[Keys.slotNormalColor(slot.slotIndex)] = slot.normalColorArgb
-            prefs[Keys.slotWarnColor(slot.slotIndex)] = slot.warningColorArgb
-            prefs[Keys.slotDangerColor(slot.slotIndex)] = slot.dangerColorArgb
-        }
+    suspend fun setSlotPid(slotIndex: Int, pid: ObdPid) {
+        context.miatAADataStore.edit { it[Keys.slotPid(slotIndex)] = pid.id }
     }
 
     suspend fun setGraphCount(count: Int) {
@@ -207,28 +175,17 @@ class SettingsRepository(private val context: Context) {
         context.miatAADataStore.edit { it[Keys.GRAPH_PIDS] = mutable.joinToString(",") { p -> p.id } }
     }
 
-    suspend fun setGraphColor(index: Int, colorArgb: Int, current: List<Int>) {
-        val defaults = TelemetryPalette.defaultGraphColors
-        val mutable = (0..3).map { current.getOrElse(it) { defaults[it] } }.toMutableList()
-        if (index in 0..3) mutable[index] = colorArgb
-        context.miatAADataStore.edit { it[Keys.GRAPH_COLORS] = mutable.joinToString(",") }
-    }
-
-    suspend fun setTpmsThresholds(minBar: Float, maxBar: Float) {
-        val safeMin = minBar.coerceIn(1.4f, 2.6f)
-        val safeMax = maxBar.coerceIn(safeMin, 3.0f)
+    suspend fun saveSensorThemes(themes: List<SensorTheme>) {
         context.miatAADataStore.edit { prefs ->
-            prefs[Keys.TPMS_MIN_BAR] = safeMin
-            prefs[Keys.TPMS_MAX_BAR] = safeMax
+            themes.forEach { theme ->
+                prefs[Keys.sensorTheme(theme.pid.id)] = encodeSensorTheme(theme)
+            }
         }
     }
 
-    suspend fun setOilThresholds(coldMaxC: Float, hotMinC: Float) {
-        val safeCold = coldMaxC.coerceIn(40f, 105f)
-        val safeHot = hotMinC.coerceIn(safeCold + 5f, 140f)
+    suspend fun resetSensorThemes(pids: List<ObdPid>) {
         context.miatAADataStore.edit { prefs ->
-            prefs[Keys.OIL_COLD_MAX_C] = safeCold
-            prefs[Keys.OIL_HOT_MIN_C] = safeHot
+            pids.forEach { prefs.remove(Keys.sensorTheme(it.id)) }
         }
     }
 
@@ -250,6 +207,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAutoReconnect(enabled: Boolean) {
         context.miatAADataStore.edit { it[Keys.AUTO_RECONNECT] = enabled }
+    }
+
+    suspend fun setDisconnectReminderEnabled(enabled: Boolean) {
+        context.miatAADataStore.edit { it[Keys.DISCONNECT_REMINDER] = enabled }
     }
 
     suspend fun setPollingIntervals(intervals: PollingIntervals) {
@@ -275,5 +236,39 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun resetPidPollingOverrides() {
         context.miatAADataStore.edit { it.remove(Keys.PID_CLASS_OVERRIDES) }
+    }
+
+    private fun encodeSensorTheme(theme: SensorTheme): String = listOf(
+        theme.bandMode.id,
+        theme.minMetric,
+        theme.maxMetric,
+        theme.thresholdLowMetric,
+        theme.thresholdHighMetric,
+        theme.lowColorArgb,
+        theme.normalColorArgb,
+        theme.highColorArgb,
+        theme.graphColorArgb
+    ).joinToString("|")
+
+    private fun decodeSensorTheme(pid: ObdPid, raw: String): SensorTheme? {
+        val parts = raw.split("|")
+        if (parts.size < 9) return null
+        val fallback = SensorTheme.defaultFor(pid)
+        val min = parts[1].toFloatOrNull() ?: fallback.minMetric
+        val max = (parts[2].toFloatOrNull() ?: fallback.maxMetric).coerceAtLeast(min + 0.1f)
+        val low = (parts[3].toFloatOrNull() ?: fallback.thresholdLowMetric).coerceIn(min, max)
+        val high = (parts[4].toFloatOrNull() ?: fallback.thresholdHighMetric).coerceIn(low, max)
+        return SensorTheme(
+            pid = pid,
+            bandMode = BandMode.fromId(parts[0]),
+            minMetric = min,
+            maxMetric = max,
+            thresholdLowMetric = low,
+            thresholdHighMetric = high,
+            lowColorArgb = parts[5].toIntOrNull() ?: fallback.lowColorArgb,
+            normalColorArgb = parts[6].toIntOrNull() ?: fallback.normalColorArgb,
+            highColorArgb = parts[7].toIntOrNull() ?: fallback.highColorArgb,
+            graphColorArgb = parts[8].toIntOrNull() ?: fallback.graphColorArgb
+        )
     }
 }

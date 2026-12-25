@@ -65,7 +65,12 @@ class TelemetryRepository(
         isPollingAllowed = { isPhoneForeground || isCarSurfaceVisible },
         getPollingIntervalMs = { pid -> _config.value.pollingIntervalFor(pid) },
         getMinCommandGapMs = { _config.value.pollingIntervals.minCommandGapMs },
-        getUseGenericOilPid = { _config.value.oilTempUseGenericPid }
+        getUseGenericOilPid = { _config.value.oilTempUseGenericPid },
+        onUnexpectedDisconnect = { deviceName ->
+            if (_config.value.disconnectReminderEnabled && !_telemetry.value.isSimulationMode) {
+                DisconnectReminderNotifier.showDisconnectReminder(context, deviceName)
+            }
+        }
     )
 
     val connectionState: StateFlow<ConnectionState> = bleManager.connectionState
@@ -156,6 +161,9 @@ class TelemetryRepository(
         _telemetry.update { it.copy(peaks = emptyMap()) }
     }
 
+    fun sendTestDisconnectNotification(): Boolean =
+        DisconnectReminderNotifier.showTestNotification(context)
+
     /**
      * Bench-preview telemetry generator modeled on MX-5 ND Skyactiv-G values.
      * Respects visibility & adaptive refresh cadence so even demo mode keeps the phone cool.
@@ -181,7 +189,6 @@ class TelemetryRepository(
                 val oilTemp = (94f + warmWave * 33f).coerceIn(58f, 128f)
                 val coolant = (89f + warmWave * 6f).coerceIn(76f, 102f)
                 val intakeTemp = (31f + briskWave * 12f).coerceIn(18f, 52f)
-                val ambientTemp = (21f + sin(t * 0.08).toFloat() * 2f).coerceIn(15f, 32f)
                 val voltage = (13.9f + sin(t * 0.4).toFloat() * 0.35f).coerceIn(12.6f, 14.5f)
 
                 val flP = (2.06f + sin(t * 0.32).toFloat() * 0.16f).coerceIn(1.86f, 2.26f)
@@ -220,7 +227,6 @@ class TelemetryRepository(
                     ObdPid.OIL_TEMP to oilTemp,
                     ObdPid.COOLANT to coolant,
                     ObdPid.INTAKE_TEMP to intakeTemp,
-                    ObdPid.AMBIENT_TEMP to ambientTemp,
                     ObdPid.VOLTAGE to voltage,
                     ObdPid.TPMS_FL_P to flP,
                     ObdPid.TPMS_FR_P to frP,

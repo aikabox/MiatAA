@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import com.example.ui.theme.AppIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -33,10 +32,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.MainViewModel
-import com.example.ui.screens.AdapterScreen
-import com.example.ui.screens.CockpitScreen
-import com.example.ui.screens.ConfigScreen
-import com.example.ui.screens.GuideScreen
+import com.example.ui.screens.AaScreen
+import com.example.ui.screens.BleScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.ThemesScreen
+import com.example.ui.theme.AppIcons
 import com.example.ui.theme.MiatAATheme
 
 private enum class AppTab(
@@ -44,10 +44,10 @@ private enum class AppTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    COCKPIT("Cockpit", AppIcons.Speed, AppIcons.Speed),
-    ADAPTER("BLE", AppIcons.Bluetooth, AppIcons.Bluetooth),
-    CONFIG("Cruscotto", AppIcons.Tune, AppIcons.Tune),
-    GUIDE("Guida AA", AppIcons.DirectionsCar, AppIcons.DirectionsCarOutlined)
+    AA("AA", AppIcons.DirectionsCar, AppIcons.DirectionsCarOutlined),
+    THEMES("Temi", AppIcons.Palette, AppIcons.PaletteOutlined),
+    BLE("BLE", AppIcons.Bluetooth, AppIcons.Bluetooth),
+    SETTINGS("Impostazioni", AppIcons.Settings, AppIcons.Settings)
 }
 
 class MainActivity : ComponentActivity() {
@@ -77,10 +77,10 @@ private fun MiatAARoot(
     viewModel: MainViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var activeTab by rememberSaveable { mutableStateOf(AppTab.COCKPIT) }
+    var activeTab by rememberSaveable { mutableStateOf(AppTab.AA) }
 
-    if (activeTab != AppTab.COCKPIT) {
-        BackHandler { activeTab = AppTab.COCKPIT }
+    if (activeTab != AppTab.AA) {
+        BackHandler { activeTab = AppTab.AA }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -92,9 +92,7 @@ private fun MiatAARoot(
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                         AppTab.entries.forEach { tab ->
                             val selected = activeTab == tab
                             NavigationBarItem(
@@ -120,9 +118,7 @@ private fun MiatAARoot(
                     .padding(innerPadding)
             ) {
                 if (useRail) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ) {
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                         AppTab.entries.forEach { tab ->
                             val selected = activeTab == tab
                             NavigationRailItem(
@@ -143,45 +139,56 @@ private fun MiatAARoot(
 
                 Box(modifier = Modifier.weight(1f)) {
                     when (activeTab) {
-                        AppTab.COCKPIT -> CockpitScreen(
+                        AppTab.AA -> AaScreen(
                             state = state,
                             onSelectPage = viewModel::setActivePage,
+                            onSetShowHoodSensor = viewModel::setShowHoodSensor,
+                            onSelectHoodSensor = viewModel::setHoodSensor,
+                            onSetShowIntakeTemp = viewModel::setShowIntakeTemp,
+                            onSetShowBatteryVoltage = viewModel::setShowBatteryVoltage,
+                            onToggleWheelMetric = viewModel::toggleWheelMetric,
+                            onSelectValuesGridLayout = viewModel::setValuesGridLayout,
+                            onSetSlotPid = viewModel::setSlotPid,
+                            onSetGraphCount = viewModel::setGraphCount,
+                            onSetGraphPid = viewModel::setGraphPid,
                             onToggleSimulation = viewModel::toggleSimulation,
                             onResetPeaks = viewModel::resetPeaks,
-                            onOpenAdapterTab = { activeTab = AppTab.ADAPTER }
+                            onConnectSaved = viewModel::connectSaved,
+                            onDisconnect = viewModel::disconnect,
+                            onOpenBleTab = { activeTab = AppTab.BLE },
+                            onOpenSettingsTab = { activeTab = AppTab.SETTINGS }
                         )
 
-                        AppTab.ADAPTER -> AdapterScreen(
+                        AppTab.THEMES -> ThemesScreen(
                             state = state,
-                            onStartScan = viewModel::startScan,
-                            onStopScan = viewModel::stopScan,
-                            onConnect = viewModel::connect,
+                            onSaveSensorTheme = viewModel::saveSensorTheme,
+                            onResetSensorTheme = viewModel::resetSensorTheme
+                        )
+
+                        AppTab.BLE -> BleScreen(
+                            state = state,
+                            onConnectSaved = viewModel::connectSaved,
                             onDisconnect = viewModel::disconnect,
+                            onOpenSettingsTab = { activeTab = AppTab.SETTINGS },
                             onStartPidVerification = viewModel::startPidVerification,
                             onClearPidBackoff = viewModel::clearPidBackoff,
                             onSetAutoReconnect = viewModel::setAutoReconnect,
                             onSetPollingIntervals = viewModel::setPollingIntervals,
                             onSetPidPollingClass = viewModel::setPidPollingClass,
                             onResetPidPollingOverrides = viewModel::resetPidPollingOverrides,
-                            onClearSavedDevice = viewModel::clearSavedDevice
-                        )
-
-                        AppTab.CONFIG -> ConfigScreen(
-                            state = state,
-                            onSelectUnits = viewModel::setUnitSystem,
-                            onSelectHoodSensor = viewModel::setHoodSensor,
-                            onToggleWheelMetric = viewModel::toggleWheelMetric,
-                            onSelectValuesGridLayout = viewModel::setValuesGridLayout,
-                            onUpdateSlot = viewModel::updateSlot,
-                            onSetGraphCount = viewModel::setGraphCount,
-                            onSetGraphPid = viewModel::setGraphPid,
-                            onSetGraphColor = viewModel::setGraphColor,
-                            onSetTpmsThresholds = viewModel::setTpmsThresholds,
-                            onSetOilThresholds = viewModel::setOilThresholds,
                             onSetOilTempUseGenericPid = viewModel::setOilTempUseGenericPid
                         )
 
-                        AppTab.GUIDE -> GuideScreen()
+                        AppTab.SETTINGS -> SettingsScreen(
+                            state = state,
+                            onStartScan = viewModel::startScan,
+                            onStopScan = viewModel::stopScan,
+                            onConnect = viewModel::connect,
+                            onClearSavedDevice = viewModel::clearSavedDevice,
+                            onSetDisconnectReminderEnabled = viewModel::setDisconnectReminderEnabled,
+                            onSendTestNotification = viewModel::sendTestDisconnectNotification,
+                            onSelectUnits = viewModel::setUnitSystem
+                        )
                     }
                 }
             }

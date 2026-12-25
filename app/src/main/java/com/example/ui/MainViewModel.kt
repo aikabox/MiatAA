@@ -10,13 +10,11 @@ import com.example.data.ConnectionState
 import com.example.data.DashboardConfig
 import com.example.data.DashboardPage
 import com.example.data.GattDebugInfo
-import com.example.data.GaugeSlotConfig
-import com.example.data.GaugeStyle
-import com.example.data.GaugeTheme
 import com.example.data.HoodSensor
 import com.example.data.ObdPid
 import com.example.data.PollingClass
 import com.example.data.PollingIntervals
+import com.example.data.SensorTheme
 import com.example.data.TelemetrySnapshot
 import com.example.data.UnitSystem
 import com.example.data.ValuesGridLayout
@@ -60,10 +58,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = MainUiState()
     )
 
-    fun setPhoneForeground(foreground: Boolean) {
-        telemetryRepo.setPhoneForeground(foreground)
-    }
-
     fun startScan() {
         telemetryRepo.startScan()
     }
@@ -77,6 +71,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             TelemetryForegroundService.start(app)
         }
         telemetryRepo.connect(address, name)
+    }
+
+    fun connectSaved() {
+        val cfg = uiState.value.config
+        val addr = cfg.savedDeviceAddress ?: return
+        connect(addr, cfg.savedDeviceName ?: "Nexlink BLE")
     }
 
     fun disconnect() {
@@ -106,24 +106,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         telemetryRepo.resetPeaks()
     }
 
+    fun sendTestDisconnectNotification(): Boolean =
+        telemetryRepo.sendTestDisconnectNotification()
+
     fun setActivePage(page: DashboardPage) {
         viewModelScope.launch { settingsRepo.setActivePage(page) }
-    }
-
-    fun setStyle(style: GaugeStyle) {
-        viewModelScope.launch { settingsRepo.setStyle(style) }
-    }
-
-    fun setTheme(theme: GaugeTheme) {
-        viewModelScope.launch { settingsRepo.setTheme(theme) }
     }
 
     fun setUnitSystem(unitSystem: UnitSystem) {
         viewModelScope.launch { settingsRepo.setUnitSystem(unitSystem) }
     }
 
+    fun setShowHoodSensor(show: Boolean) {
+        viewModelScope.launch { settingsRepo.setShowHoodSensor(show) }
+    }
+
     fun setHoodSensor(sensor: HoodSensor) {
         viewModelScope.launch { settingsRepo.setHoodSensor(sensor) }
+    }
+
+    fun setShowIntakeTemp(show: Boolean) {
+        viewModelScope.launch { settingsRepo.setShowIntakeTemp(show) }
+    }
+
+    fun setShowBatteryVoltage(show: Boolean) {
+        viewModelScope.launch { settingsRepo.setShowBatteryVoltage(show) }
     }
 
     fun toggleWheelMetric(metric: WheelMetric) {
@@ -140,8 +147,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepo.setValuesGridLayout(layout) }
     }
 
-    fun updateSlot(slot: GaugeSlotConfig) {
-        viewModelScope.launch { settingsRepo.updateSlot(slot) }
+    fun setSlotPid(slotIndex: Int, pid: ObdPid) {
+        viewModelScope.launch { settingsRepo.setSlotPid(slotIndex, pid) }
     }
 
     fun setGraphCount(count: Int) {
@@ -154,14 +161,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setGraphColor(index: Int, colorArgb: Int) {
-        viewModelScope.launch {
-            settingsRepo.setGraphColor(index, colorArgb, uiState.value.config.graphColors)
-        }
+    fun saveSensorTheme(theme: SensorTheme, applyToAllWheels: Boolean) {
+        val targets = if (applyToAllWheels) theme.pid.wheelPeers() else listOf(theme.pid)
+        val themes = targets.map { peer -> theme.copy(pid = peer) }
+        viewModelScope.launch { settingsRepo.saveSensorThemes(themes) }
+    }
+
+    fun resetSensorTheme(pid: ObdPid, applyToAllWheels: Boolean) {
+        val targets = if (applyToAllWheels) pid.wheelPeers() else listOf(pid)
+        viewModelScope.launch { settingsRepo.resetSensorThemes(targets) }
     }
 
     fun setAutoReconnect(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setAutoReconnect(enabled) }
+    }
+
+    fun setDisconnectReminderEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setDisconnectReminderEnabled(enabled) }
     }
 
     fun setPollingIntervals(intervals: PollingIntervals) {
@@ -176,14 +192,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetPidPollingOverrides() {
         viewModelScope.launch { settingsRepo.resetPidPollingOverrides() }
-    }
-
-    fun setTpmsThresholds(minBar: Float, maxBar: Float) {
-        viewModelScope.launch { settingsRepo.setTpmsThresholds(minBar, maxBar) }
-    }
-
-    fun setOilThresholds(coldMaxC: Float, hotMinC: Float) {
-        viewModelScope.launch { settingsRepo.setOilThresholds(coldMaxC, hotMinC) }
     }
 
     fun setOilTempUseGenericPid(useGeneric: Boolean) {

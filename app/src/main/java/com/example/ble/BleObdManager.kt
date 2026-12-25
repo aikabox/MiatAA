@@ -57,7 +57,8 @@ class BleObdManager(
     private val isPollingAllowed: () -> Boolean,
     private val getPollingIntervalMs: (ObdPid) -> Long,
     private val getMinCommandGapMs: () -> Long,
-    private val getUseGenericOilPid: () -> Boolean
+    private val getUseGenericOilPid: () -> Boolean,
+    private val onUnexpectedDisconnect: (String) -> Unit = {}
 ) {
     private val tag = "BleObdManager"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -93,6 +94,10 @@ class BleObdManager(
     private var scanJob: Job? = null
     private var pollingJob: Job? = null
     private var isScanning = false
+    @Volatile
+    private var wasConnectedSession = false
+    @Volatile
+    private var manualDisconnect = false
 
     private val responseBuffer = StringBuilder()
     @Volatile
@@ -161,10 +166,16 @@ class BleObdManager(
                     }
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
-                    appendLog("Disconnesso da $currentDeviceName")
+                    val droppedName = currentDeviceName
+                    val shouldNotify = wasConnectedSession && !manualDisconnect
+                    wasConnectedSession = false
+                    appendLog("Disconnesso da $droppedName")
                     stopPolling()
                     cleanupGatt()
                     _connectionState.value = ConnectionState.Disconnected
+                    if (shouldNotify) {
+                        onUnexpectedDisconnect(droppedName)
+                    }
                 }
             }
         }
@@ -306,6 +317,8 @@ class BleObdManager(
         disconnect()
 
         resetSchedulerCaches()
+        manualDisconnect = false
+        wasConnectedSession = false
         currentDeviceAddress = address
         currentDeviceName = displayName.ifBlank { "Nexlink BLE" }
         currentHeader = ""
@@ -327,6 +340,8 @@ class BleObdManager(
     }
 
     fun disconnect() {
+        manualDisconnect = true
+        wasConnectedSession = false
         verifyRequested = false
         stopPolling()
         pendingResponse?.cancel()
@@ -511,6 +526,7 @@ class BleObdManager(
                 delay(100L)
             }
 
+            wasConnectedSession = true
             _connectionState.value = ConnectionState.Connected(currentDeviceName, currentDeviceAddress)
             appendLog("MiatAA pronto — scheduler 3 classi attivo")
 

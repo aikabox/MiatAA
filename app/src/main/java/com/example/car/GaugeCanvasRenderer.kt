@@ -20,22 +20,25 @@ import com.example.data.ConnectionState
 import com.example.data.DashboardConfig
 import com.example.data.DashboardPage
 import com.example.data.GaugeSlotConfig
-import com.example.data.HoodSensor
 import com.example.data.ObdPid
 import com.example.data.TelemetrySnapshot
+import com.example.data.UnitSystem
 import com.example.data.ValuesGridLayout
 import com.example.data.WheelMetric
 import kotlin.math.min
 
 /**
  * Pure black (#000000), high-contrast telemetry renderer calibrated for the
- * Mazda MX-5 ND2 7" MZD Connect display (800x480, ~133 DPI).
+ * Mazda MX-5 ND2 7" MZD Connect display (800x480).
+ *
+ * All colors and 2/3-band thresholds come uniformly from config.themeFor(pid).
  *
  * Supports 3 customizable layouts:
- * 1. TOP_VIEW: Real Machine Gray MX-5 ND top-down photo, IAT (mid-left), Voltage (bottom-left
- *    aligned with Front-Left wheel), Hood (Oil or Coolant), 4 wheels (Pressure / Temp / Speed).
- * 2. VALUES: 1 to 6 customizable numeric cards with progress bars, limits, and custom colors.
- * 3. GRAPH: Live multi-trace oscilloscope with 1 to 4 customizable lines & colors.
+ * 1. TOP_VIEW: Real Machine Gray MX-5 ND photo, optional IAT (mid-left), optional Battery Voltage
+ *    (bottom-left aligned with FL wheel), optional Hood sensor (Oil or Coolant), 4 wheels
+ *    (Pressure / Temp / Speed — NO colored status bars above/below the wheels).
+ * 2. VALUES: 1 to 6 customizable numeric cards with progress bars colored by global SensorTheme.
+ * 3. GRAPH: Live multi-trace oscilloscope with 1 to 4 lines colored by global SensorTheme.
  */
 class GaugeCanvasRenderer(context: Context? = null) {
 
@@ -54,14 +57,11 @@ class GaugeCanvasRenderer(context: Context? = null) {
         }.getOrNull()
     }
 
-    // Unified high-contrast palette on pure black
     private val colorBg = Color.BLACK
     private val colorPrimary = 0xFF00E5FF.toInt()
-    private val colorCold = 0xFF4FC3F7.toInt()
     private val colorOk = 0xFF00E676.toInt()
     private val colorWarn = 0xFFFFB300.toInt()
     private val colorDanger = 0xFFFF3D57.toInt()
-    private val colorSpeed = 0xFF8BE9FD.toInt()
     private val colorMuted = 0xFF4B596C.toInt()
     private val colorSurface = 0xFF0E131B.toInt()
     private val colorDivider = 0xFF263140.toInt()
@@ -142,13 +142,6 @@ class GaugeCanvasRenderer(context: Context? = null) {
         }
     }
 
-    /**
-     * Real top-down MX-5 ND (Machine Gray, nose pointing LEFT) on pure #000000 black.
-     * - Middle-left (front of nose): Intake Air Temp (°) + subtle airflow chevron
-     * - Bottom-left (under IAT, aligned horizontally with Front-Left wheel): Battery Voltage (V)
-     * - Hood: Engine Oil Temp (°) or Coolant Temp (°)
-     * - 4 wheels (LHD facing West): configurable subset of Pressure, Temperature, Speed
-     */
     private fun drawMx5PhotoView(
         canvas: Canvas,
         left: Float,
@@ -165,13 +158,14 @@ class GaugeCanvasRenderer(context: Context? = null) {
 
         drawMinimalStatusMarker(canvas, right, top, snapshot, connectionState)
 
+        val hasLeftColumn = config.showIntakeTemp || config.showBatteryVoltage
         val hasThreeMetrics = config.wheelMetrics.size >= 3
         val tpmsBandH = if (hasThreeMetrics) {
-            (ch * 0.245f).coerceIn(72f, 126f)
+            (ch * 0.24f).coerceIn(70f, 124f)
         } else {
-            (ch * 0.21f).coerceIn(58f, 108f)
+            (ch * 0.195f).coerceIn(54f, 102f)
         }
-        val leftReserveW = (cw * 0.205f).coerceIn(104f, 178f)
+        val leftReserveW = if (hasLeftColumn) (cw * 0.205f).coerceIn(104f, 178f) else cw * 0.03f
         val rightMarginW = cw * 0.03f
 
         val maxCarH = (ch - tpmsBandH * 2f).coerceAtLeast(100f)
@@ -200,81 +194,69 @@ class GaugeCanvasRenderer(context: Context? = null) {
         // Exact normalized coordinates measured on trimmed 652x310 MX-5 ND cutout
         val frontWheelX = carRect.left + carW * 0.21f
         val rearWheelX = carRect.left + carW * 0.80f
-        val upperFenderY = carRect.top + carH * 0.095f
-        val lowerFenderY = carRect.bottom - carH * 0.095f
         val hoodCx = carRect.left + carW * 0.195f
 
-        val topWheelTextY = top + (carRect.top - top) * 0.44f
-        val botWheelTextY = carRect.bottom + (bottom - carRect.bottom) * 0.55f
+        val topWheelTextY = top + (carRect.top - top) * 0.48f
+        val botWheelTextY = carRect.bottom + (bottom - carRect.bottom) * 0.52f
 
-        val frColor = wheelAccentColor(ObdPid.TPMS_FR_P, ObdPid.TPMS_FR_T, config, snapshot)
-        val flColor = wheelAccentColor(ObdPid.TPMS_FL_P, ObdPid.TPMS_FL_T, config, snapshot)
-        val rrColor = wheelAccentColor(ObdPid.TPMS_RR_P, ObdPid.TPMS_RR_T, config, snapshot)
-        val rlColor = wheelAccentColor(ObdPid.TPMS_RL_P, ObdPid.TPMS_RL_T, config, snapshot)
-
-        val barW = carW * 0.135f
-        val barH = (ch * 0.014f).coerceIn(4f, 7f)
-        drawWheelStatusBar(canvas, frontWheelX, upperFenderY - barH * 1.4f, barW, barH, frColor)
-        drawWheelStatusBar(canvas, frontWheelX, lowerFenderY + barH * 1.4f, barW, barH, flColor)
-        drawWheelStatusBar(canvas, rearWheelX, upperFenderY - barH * 1.4f, barW, barH, rrColor)
-        drawWheelStatusBar(canvas, rearWheelX, lowerFenderY + barH * 1.4f, barW, barH, rlColor)
-
-        // 1. IAT — directly in front of the nose (mid-left)
+        // 1. Optional IAT — directly in front of the nose (mid-left)
         val leftCx = left + leftReserveW * 0.44f
-        val iatRaw = snapshot.values[ObdPid.INTAKE_TEMP]
-        val iatColor = thermalColor(iatRaw, 18f, 38f, 50f)
-        val iatStr = if (iatRaw != null) "${ObdPid.INTAKE_TEMP.formatValue(iatRaw, config.unitSystem)}°" else "--°"
+        if (config.showIntakeTemp) {
+            val iatRaw = snapshot.values[ObdPid.INTAKE_TEMP]
+            val iatColor = config.themeFor(ObdPid.INTAKE_TEMP).resolveColor(iatRaw, colorMuted)
+            val iatStr = if (iatRaw != null) "${ObdPid.INTAKE_TEMP.formatValue(iatRaw, config.unitSystem)}°" else "--°"
 
-        textPaint.typeface = monoTypeface
-        textPaint.textSize = (ch * 0.145f).coerceIn(28f, 68f)
-        textPaint.color = if (iatRaw != null) iatColor else colorMuted
-        canvas.drawText(iatStr, leftCx, midY + textPaint.textSize * 0.34f, textPaint)
+            textPaint.typeface = monoTypeface
+            textPaint.textSize = (ch * 0.145f).coerceIn(28f, 68f)
+            textPaint.color = iatColor
+            canvas.drawText(iatStr, leftCx, midY + textPaint.textSize * 0.34f, textPaint)
 
-        // Small intake airflow chevron pointing into the front Mazda badge
-        val chevronLeft = leftCx + textPaint.measureText(iatStr) * 0.56f
-        val chevronRight = carRect.left - 8f
-        if (chevronRight - chevronLeft > 12f) {
-            val ax = (chevronLeft + chevronRight) * 0.5f
-            val ah = (ch * 0.025f).coerceIn(5f, 11f)
-            strokePaint.color = iatColor
+            val chevronLeft = leftCx + textPaint.measureText(iatStr) * 0.56f
+            val chevronRight = carRect.left - 8f
+            if (chevronRight - chevronLeft > 12f) {
+                val ax = (chevronLeft + chevronRight) * 0.5f
+                val ah = (ch * 0.025f).coerceIn(5f, 11f)
+                strokePaint.color = iatColor
+                strokePaint.strokeWidth = 3f
+                canvas.drawLine(ax - ah, midY - ah, ax + ah * 0.45f, midY, strokePaint)
+                canvas.drawLine(ax - ah, midY + ah, ax + ah * 0.45f, midY, strokePaint)
+            }
+        }
+
+        // 2. Optional Battery Voltage — bottom-left, aligned with Front-Left wheel
+        if (config.showBatteryVoltage) {
+            val voltRaw = snapshot.values[ObdPid.VOLTAGE]
+            val voltColor = config.themeFor(ObdPid.VOLTAGE).resolveColor(voltRaw, colorMuted)
+            val voltStr = if (voltRaw != null) "${ObdPid.VOLTAGE.formatValue(voltRaw, config.unitSystem)}V" else "--.-V"
+            textPaint.typeface = monoTypeface
+            textPaint.textSize = (ch * 0.095f).coerceIn(20f, 38f)
+            textPaint.color = voltColor
+            canvas.drawText(voltStr, leftCx, botWheelTextY + textPaint.textSize * 0.34f, textPaint)
+        }
+
+        // 3. Optional Hood Sensor — Oil Temp or Coolant Temp
+        if (config.showHoodSensor) {
+            val hoodPid = config.hoodSensor.pid
+            val hoodRaw = snapshot.values[hoodPid]
+            val hoodColor = config.themeFor(hoodPid).resolveColor(hoodRaw, colorMuted)
+            val hoodStr = if (hoodRaw != null) "${hoodPid.formatValue(hoodRaw, config.unitSystem)}°" else "--°"
+
+            val pillW = (carW * 0.255f).coerceIn(82f, 170f)
+            val pillH = (carH * 0.35f).coerceIn(52f, 108f)
+            rectF.set(hoodCx - pillW * 0.5f, midY - pillH * 0.5f, hoodCx + pillW * 0.5f, midY + pillH * 0.5f)
+            fillPaint.color = 0xCC06090E.toInt()
+            canvas.drawRoundRect(rectF, pillH * 0.30f, pillH * 0.30f, fillPaint)
+            strokePaint.color = hoodColor
             strokePaint.strokeWidth = 3f
-            canvas.drawLine(ax - ah, midY - ah, ax + ah * 0.45f, midY, strokePaint)
-            canvas.drawLine(ax - ah, midY + ah, ax + ah * 0.45f, midY, strokePaint)
+            canvas.drawRoundRect(rectF, pillH * 0.30f, pillH * 0.30f, strokePaint)
+
+            textPaint.typeface = monoTypeface
+            textPaint.textSize = (pillH * 0.60f).coerceIn(26f, 62f)
+            textPaint.color = hoodColor
+            canvas.drawText(hoodStr, hoodCx, midY + textPaint.textSize * 0.34f, textPaint)
         }
 
-        // 2. Battery Voltage — bottom-left, centered under IAT and aligned with Front-Left wheel (botWheelTextY)
-        val voltRaw = snapshot.values[ObdPid.VOLTAGE]
-        val voltColor = voltageStateColor(voltRaw)
-        val voltStr = if (voltRaw != null) "${ObdPid.VOLTAGE.formatValue(voltRaw, config.unitSystem)}V" else "--.-V"
-        textPaint.typeface = monoTypeface
-        textPaint.textSize = (ch * 0.095f).coerceIn(20f, 38f)
-        textPaint.color = voltColor
-        canvas.drawText(voltStr, leftCx, botWheelTextY + textPaint.textSize * 0.34f, textPaint)
-
-        // 3. Hood Sensor — Oil Temp or Coolant Temp
-        val hoodPid = config.hoodSensor.pid
-        val hoodRaw = snapshot.values[hoodPid]
-        val hoodColor = when (config.hoodSensor) {
-            HoodSensor.OIL -> oilStateColor(hoodRaw, config)
-            HoodSensor.COOLANT -> coolantStateColor(hoodRaw)
-        }
-        val hoodStr = if (hoodRaw != null) "${hoodPid.formatValue(hoodRaw, config.unitSystem)}°" else "--°"
-
-        val pillW = (carW * 0.255f).coerceIn(82f, 170f)
-        val pillH = (carH * 0.35f).coerceIn(52f, 108f)
-        rectF.set(hoodCx - pillW * 0.5f, midY - pillH * 0.5f, hoodCx + pillW * 0.5f, midY + pillH * 0.5f)
-        fillPaint.color = 0xCC06090E.toInt()
-        canvas.drawRoundRect(rectF, pillH * 0.30f, pillH * 0.30f, fillPaint)
-        strokePaint.color = hoodColor
-        strokePaint.strokeWidth = 3f
-        canvas.drawRoundRect(rectF, pillH * 0.30f, pillH * 0.30f, strokePaint)
-
-        textPaint.typeface = monoTypeface
-        textPaint.textSize = (pillH * 0.60f).coerceIn(26f, 62f)
-        textPaint.color = if (hoodRaw != null) hoodColor else colorMuted
-        canvas.drawText(hoodStr, hoodCx, midY + textPaint.textSize * 0.34f, textPaint)
-
-        // 4. Four Wheel Values — customizable combination of Pressure, Temperature, Speed
+        // 4. Four Wheel Values — clean typography without fender status bars
         drawWheelMetricsBlock(
             canvas, frontWheelX, topWheelTextY, ch,
             ObdPid.TPMS_FR_P, ObdPid.TPMS_FR_T, ObdPid.WHEEL_SPD_FR,
@@ -297,33 +279,6 @@ class GaugeCanvasRenderer(context: Context? = null) {
         )
     }
 
-    private fun wheelAccentColor(
-        pressurePid: ObdPid,
-        tempPid: ObdPid,
-        config: DashboardConfig,
-        snapshot: TelemetrySnapshot
-    ): Int {
-        val metrics = config.wheelMetrics
-        return when {
-            WheelMetric.PRESSURE in metrics -> tpmsStateColor(snapshot.values[pressurePid], config)
-            WheelMetric.TEMPERATURE in metrics -> tireTempColor(snapshot.values[tempPid])
-            else -> colorSpeed
-        }
-    }
-
-    private fun drawWheelStatusBar(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        w: Float,
-        h: Float,
-        color: Int
-    ) {
-        rectF.set(cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f)
-        fillPaint.color = color
-        canvas.drawRoundRect(rectF, h * 0.5f, h * 0.5f, fillPaint)
-    }
-
     private fun drawWheelMetricsBlock(
         canvas: Canvas,
         cx: Float,
@@ -341,50 +296,48 @@ class GaugeCanvasRenderer(context: Context? = null) {
         if (WheelMetric.PRESSURE in metrics) {
             val raw = snapshot.values[pressurePid]
             val str = pressurePid.formatValue(raw, config.unitSystem)
-            val col = if (raw != null) tpmsStateColor(raw, config) else colorMuted
+            val col = config.themeFor(pressurePid).resolveColor(raw, colorMuted)
             items.add(Triple(str, col, 1.0f))
         }
         if (WheelMetric.TEMPERATURE in metrics) {
             val raw = snapshot.values[tempPid]
             val str = if (raw != null) "${tempPid.formatValue(raw, config.unitSystem)}°" else "--°"
-            val col = tireTempColor(raw)
+            val col = config.themeFor(tempPid).resolveColor(raw, colorMuted)
             items.add(Triple(str, col, if (metrics.size == 1) 1.0f else 0.78f))
         }
         if (WheelMetric.SPEED in metrics) {
             val raw = snapshot.values[speedPid]
-            val unitSuffix = if (config.unitSystem == com.example.data.UnitSystem.IMPERIAL) "mph" else "km/h"
+            val unitSuffix = if (config.unitSystem == UnitSystem.IMPERIAL) "mph" else "km/h"
             val str = if (metrics.size == 1) {
                 "${speedPid.formatValue(raw, config.unitSystem)} $unitSuffix"
             } else {
                 speedPid.formatValue(raw, config.unitSystem)
             }
-            val col = if (raw != null) colorSpeed else colorMuted
+            val col = config.themeFor(speedPid).resolveColor(raw, colorMuted)
             items.add(Triple(str, col, if (metrics.size == 1) 0.92f else 0.78f))
         }
 
         if (items.size <= 2) {
-            // Single row centered horizontally at cy
             val baseSize = if (items.size == 1) {
-                (containerH * 0.125f).coerceIn(24f, 52f)
+                (containerH * 0.13f).coerceIn(24f, 54f)
             } else {
-                (containerH * 0.116f).coerceIn(22f, 46f)
+                (containerH * 0.12f).coerceIn(22f, 48f)
             }
             val gap = (containerH * 0.028f).coerceIn(8f, 16f)
             drawHorizontalMetricRow(canvas, cx, cy, baseSize, gap, items)
         } else {
-            // 3 metrics: compact 2-row stack (top: P + T, bottom: Speed)
-            val topSize = (containerH * 0.088f).coerceIn(18f, 34f)
-            val botSize = (containerH * 0.072f).coerceIn(15f, 28f)
+            val topSize = (containerH * 0.09f).coerceIn(18f, 36f)
+            val botSize = (containerH * 0.074f).coerceIn(15f, 28f)
             val rowGap = (containerH * 0.052f).coerceIn(15f, 24f)
             val colGap = (containerH * 0.024f).coerceIn(8f, 14f)
 
             drawHorizontalMetricRow(canvas, cx, cy - rowGap * 0.55f, topSize, colGap, items.take(2))
             val spdRaw = snapshot.values[speedPid]
-            val unitSuffix = if (config.unitSystem == com.example.data.UnitSystem.IMPERIAL) "mph" else "km/h"
+            val unitSuffix = if (config.unitSystem == UnitSystem.IMPERIAL) "mph" else "km/h"
             val spdText = "${speedPid.formatValue(spdRaw, config.unitSystem)} $unitSuffix"
             textPaint.typeface = monoTypeface
             textPaint.textSize = botSize
-            textPaint.color = if (spdRaw != null) colorSpeed else colorMuted
+            textPaint.color = config.themeFor(speedPid).resolveColor(spdRaw, colorMuted)
             canvas.drawText(spdText, cx, cy + rowGap * 0.85f, textPaint)
         }
     }
@@ -415,14 +368,6 @@ class GaugeCanvasRenderer(context: Context? = null) {
         }
     }
 
-    /**
-     * Customizable Values Layout:
-     * - SINGLE (1 centered card)
-     * - ROW_1X2 (1 row x 2 columns)
-     * - TWO_PLUS_ONE (2 top + 1 full-width bottom)
-     * - GRID_2X2 (2 x 2)
-     * - GRID_2X3 (2 rows x 3 columns)
-     */
     private fun drawValuesLayout(
         canvas: Canvas,
         left: Float,
@@ -500,42 +445,11 @@ class GaugeCanvasRenderer(context: Context? = null) {
         snapshot: TelemetrySnapshot
     ) {
         val pid = slot.pid
+        val theme = config.themeFor(pid)
         val raw = snapshot.values[pid]
-        val span = (slot.maxMetric - slot.minMetric).coerceAtLeast(0.01f)
-        val frac = if (raw != null) ((raw - slot.minMetric) / span).coerceIn(0f, 1f) else 0f
-
-        val isDanger: Boolean
-        val accent: Int
-        when {
-            raw == null -> {
-                isDanger = false
-                accent = colorMuted
-            }
-            pid == ObdPid.OIL_TEMP -> {
-                isDanger = raw > config.oilHotMinC
-                accent = when {
-                    raw < config.oilColdMaxC -> slot.warningColorArgb
-                    raw <= config.oilHotMinC -> slot.normalColorArgb
-                    else -> slot.dangerColorArgb
-                }
-            }
-            pid in ObdPid.TPMS_PRESSURE_PIDS -> {
-                isDanger = raw < config.tpmsMinBar
-                accent = when {
-                    raw < config.tpmsMinBar -> slot.dangerColorArgb
-                    raw <= config.tpmsMaxBar -> slot.normalColorArgb
-                    else -> slot.warningColorArgb
-                }
-            }
-            else -> {
-                isDanger = raw >= slot.dangerMetric
-                accent = when {
-                    raw >= slot.dangerMetric -> slot.dangerColorArgb
-                    raw >= slot.warningMetric -> slot.warningColorArgb
-                    else -> slot.normalColorArgb
-                }
-            }
-        }
+        val frac = theme.progressFraction(raw)
+        val accent = theme.resolveColor(raw, colorMuted)
+        val isDanger = theme.isDanger(raw)
 
         val radius = (min(w, h) * 0.12f).coerceIn(10f, 22f)
         rectF.set(x, y, x + w, y + h)
@@ -575,9 +489,6 @@ class GaugeCanvasRenderer(context: Context? = null) {
         }
     }
 
-    /**
-     * Live oscilloscope graph supporting 1 to 4 customizable sensors/lines & colors.
-     */
     private fun drawHighContrastGraph(
         canvas: Canvas,
         left: Float,
@@ -620,12 +531,13 @@ class GaugeCanvasRenderer(context: Context? = null) {
             val inset = 12f
             val innerW = (plotW - inset * 2f).coerceAtLeast(10f)
             val innerH = (plotH - inset * 2f).coerceAtLeast(10f)
-            graphPids.forEachIndexed { idx, pid ->
-                val samples = snapshot.history[pid] ?: return@forEachIndexed
-                if (samples.size < 2) return@forEachIndexed
-                val minV = pid.defaultMin
-                val span = (pid.defaultMax - minV).coerceAtLeast(0.01f)
-                val c = config.graphColorFor(idx)
+            graphPids.forEach { pid ->
+                val samples = snapshot.history[pid] ?: return@forEach
+                if (samples.size < 2) return@forEach
+                val theme = config.themeFor(pid)
+                val minV = theme.minMetric
+                val span = (theme.maxMetric - minV).coerceAtLeast(0.01f)
+                val c = theme.graphColorArgb
 
                 graphPath.reset()
                 graphFillPath.reset()
@@ -665,7 +577,8 @@ class GaugeCanvasRenderer(context: Context? = null) {
         val lx = plotRight + 14f
         graphPids.forEachIndexed { idx, pid ->
             val cyTop = top + idx * (cardH + gap)
-            val c = config.graphColorFor(idx)
+            val theme = config.themeFor(pid)
+            val c = theme.graphColorArgb
             rectF.set(lx, cyTop, right, cyTop + cardH)
             fillPaint.color = colorSurface
             canvas.drawRoundRect(rectF, 12f, 12f, fillPaint)
@@ -708,49 +621,6 @@ class GaugeCanvasRenderer(context: Context? = null) {
             fillPaint.color = dotColor
             canvas.drawCircle(right - 8f, top + 8f, 5.5f, fillPaint)
         }
-    }
-
-    private fun oilStateColor(oilTempC: Float?, config: DashboardConfig): Int = when {
-        oilTempC == null -> colorMuted
-        oilTempC < config.oilColdMaxC -> colorWarn
-        oilTempC <= config.oilHotMinC -> colorOk
-        else -> colorDanger
-    }
-
-    private fun coolantStateColor(coolantC: Float?): Int = when {
-        coolantC == null -> colorMuted
-        coolantC < 70f -> colorWarn
-        coolantC <= 102f -> colorOk
-        else -> colorDanger
-    }
-
-    private fun voltageStateColor(volts: Float?): Int = when {
-        volts == null -> colorMuted
-        volts < 11.6f || volts > 15.2f -> colorDanger
-        volts < 12.3f || volts > 14.8f -> colorWarn
-        else -> colorPrimary
-    }
-
-    private fun tpmsStateColor(pressBar: Float?, config: DashboardConfig): Int = when {
-        pressBar == null -> colorMuted
-        pressBar < config.tpmsMinBar -> colorDanger
-        pressBar <= config.tpmsMaxBar -> colorOk
-        else -> colorWarn
-    }
-
-    private fun tireTempColor(tempC: Float?): Int = when {
-        tempC == null -> colorMuted
-        tempC >= 80f -> colorDanger
-        tempC >= 65f -> colorWarn
-        else -> 0xFFD6E2EE.toInt()
-    }
-
-    private fun thermalColor(value: Float?, coldMax: Float, okMax: Float, warnMax: Float): Int = when {
-        value == null -> colorMuted
-        value < coldMax -> colorCold
-        value <= okMax -> colorOk
-        value <= warnMax -> colorWarn
-        else -> colorDanger
     }
 
     private fun withAlpha(color: Int, alpha: Int): Int =

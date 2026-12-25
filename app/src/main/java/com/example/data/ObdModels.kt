@@ -2,10 +2,6 @@ package com.example.data
 
 import kotlin.math.roundToInt
 
-/**
- * Configurable polling frequency class for each OBD2 sensor.
- * Every PID has a sensible default class, and the user can reassign any PID in the BLE tab.
- */
 enum class PollingClass(val id: String, val label: String, val shortLabel: String) {
     FAST("fast", "Rapido", "R"),
     MEDIUM("medium", "Medio", "M"),
@@ -24,6 +20,22 @@ enum class PidStatus {
     UNSUPPORTED
 }
 
+enum class PidGroup(val id: String, val label: String) {
+    ENGINE("engine", "Motore"),
+    TPMS("tpms", "Gomme / TPMS"),
+    WHEEL_ABS("wheel_abs", "Ruote ABS"),
+    TUNING("tuning", "Tuning / Carburante")
+}
+
+enum class BandMode(val id: String, val label: String) {
+    TWO_BAND("two", "2 fasce"),
+    THREE_BAND("three", "3 fasce");
+
+    companion object {
+        fun fromId(id: String?): BandMode = entries.firstOrNull { it.id == id } ?: TWO_BAND
+    }
+}
+
 enum class ObdPid(
     val id: String,
     val header: String?,
@@ -38,9 +50,10 @@ enum class ObdPid(
     val defaultWarning: Float,
     val defaultDanger: Float,
     val decimals: Int = 0,
-    val defaultPollingClass: PollingClass = PollingClass.MEDIUM
+    val defaultPollingClass: PollingClass = PollingClass.MEDIUM,
+    val group: PidGroup = PidGroup.ENGINE
 ) {
-    // Primary MX-5 ND hidden telemetry sensors (Mode 22 & Mode 01)
+    // Primary MX-5 ND telemetry sensors (Mode 22 & Mode 01)
     OIL_TEMP(
         id = "oil_temp",
         header = "7E0",
@@ -52,10 +65,11 @@ enum class ObdPid(
         imperialUnit = "°F",
         defaultMin = 40f,
         defaultMax = 140f,
-        defaultWarning = 115f,
-        defaultDanger = 125f,
+        defaultWarning = 75f,
+        defaultDanger = 115f,
         decimals = 0,
-        defaultPollingClass = PollingClass.MEDIUM
+        defaultPollingClass = PollingClass.MEDIUM,
+        group = PidGroup.ENGINE
     ),
     INTAKE_TEMP(
         id = "intake_temp",
@@ -68,10 +82,11 @@ enum class ObdPid(
         imperialUnit = "°F",
         defaultMin = 0f,
         defaultMax = 75f,
-        defaultWarning = 45f,
-        defaultDanger = 58f,
+        defaultWarning = 18f,
+        defaultDanger = 38f,
         decimals = 0,
-        defaultPollingClass = PollingClass.MEDIUM
+        defaultPollingClass = PollingClass.MEDIUM,
+        group = PidGroup.ENGINE
     ),
     COOLANT(
         id = "coolant",
@@ -84,10 +99,11 @@ enum class ObdPid(
         imperialUnit = "°F",
         defaultMin = 40f,
         defaultMax = 120f,
-        defaultWarning = 100f,
-        defaultDanger = 108f,
+        defaultWarning = 70f,
+        defaultDanger = 102f,
         decimals = 0,
-        defaultPollingClass = PollingClass.MEDIUM
+        defaultPollingClass = PollingClass.MEDIUM,
+        group = PidGroup.ENGINE
     ),
     VOLTAGE(
         id = "voltage",
@@ -100,26 +116,11 @@ enum class ObdPid(
         imperialUnit = "V",
         defaultMin = 10.5f,
         defaultMax = 15.5f,
-        defaultWarning = 14.9f,
-        defaultDanger = 15.2f,
+        defaultWarning = 12.3f,
+        defaultDanger = 14.8f,
         decimals = 1,
-        defaultPollingClass = PollingClass.MEDIUM
-    ),
-    AMBIENT_TEMP(
-        id = "ambient_temp",
-        header = "7E0",
-        command = "0146",
-        responsePrefix = "4146",
-        label = "Temperatura Esterna",
-        shortLabel = "EST",
-        metricUnit = "°C",
-        imperialUnit = "°F",
-        defaultMin = -10f,
-        defaultMax = 50f,
-        defaultWarning = 38f,
-        defaultDanger = 45f,
-        decimals = 0,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.MEDIUM,
+        group = PidGroup.ENGINE
     ),
 
     // Direct TPMS sensors on Mazda MX-5 ND (Instrument Cluster header 720, Mode 22)
@@ -134,10 +135,11 @@ enum class ObdPid(
         imperialUnit = "psi",
         defaultMin = 1.4f,
         defaultMax = 2.8f,
-        defaultWarning = 2.10f,
-        defaultDanger = 2.55f,
+        defaultWarning = 2.00f,
+        defaultDanger = 2.10f,
         decimals = 2,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.TPMS
     ),
     TPMS_RL_P(
         id = "tpms_rl_p",
@@ -150,10 +152,11 @@ enum class ObdPid(
         imperialUnit = "psi",
         defaultMin = 1.4f,
         defaultMax = 2.8f,
-        defaultWarning = 2.10f,
-        defaultDanger = 2.55f,
+        defaultWarning = 2.00f,
+        defaultDanger = 2.10f,
         decimals = 2,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.TPMS
     ),
     TPMS_FR_P(
         id = "tpms_fr_p",
@@ -166,10 +169,11 @@ enum class ObdPid(
         imperialUnit = "psi",
         defaultMin = 1.4f,
         defaultMax = 2.8f,
-        defaultWarning = 2.10f,
-        defaultDanger = 2.55f,
+        defaultWarning = 2.00f,
+        defaultDanger = 2.10f,
         decimals = 2,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.TPMS
     ),
     TPMS_RR_P(
         id = "tpms_rr_p",
@@ -182,10 +186,11 @@ enum class ObdPid(
         imperialUnit = "psi",
         defaultMin = 1.4f,
         defaultMax = 2.8f,
-        defaultWarning = 2.10f,
-        defaultDanger = 2.55f,
+        defaultWarning = 2.00f,
+        defaultDanger = 2.10f,
         decimals = 2,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.TPMS
     ),
     TPMS_FL_T(
         id = "tpms_fl_t",
@@ -201,7 +206,8 @@ enum class ObdPid(
         defaultWarning = 65f,
         defaultDanger = 80f,
         decimals = 0,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.TPMS
     ),
     TPMS_RL_T(
         id = "tpms_rl_t",
@@ -217,7 +223,8 @@ enum class ObdPid(
         defaultWarning = 65f,
         defaultDanger = 80f,
         decimals = 0,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.TPMS
     ),
     TPMS_FR_T(
         id = "tpms_fr_t",
@@ -233,7 +240,8 @@ enum class ObdPid(
         defaultWarning = 65f,
         defaultDanger = 80f,
         decimals = 0,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.TPMS
     ),
     TPMS_RR_T(
         id = "tpms_rr_t",
@@ -249,7 +257,8 @@ enum class ObdPid(
         defaultWarning = 65f,
         defaultDanger = 80f,
         decimals = 0,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.TPMS
     ),
 
     // Individual ABS/DSC wheel speed sensors (header 760, Mode 22)
@@ -267,7 +276,8 @@ enum class ObdPid(
         defaultWarning = 140f,
         defaultDanger = 180f,
         decimals = 0,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.WHEEL_ABS
     ),
     WHEEL_SPD_FR(
         id = "wheel_spd_fr",
@@ -283,7 +293,8 @@ enum class ObdPid(
         defaultWarning = 140f,
         defaultDanger = 180f,
         decimals = 0,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.WHEEL_ABS
     ),
     WHEEL_SPD_RL(
         id = "wheel_spd_rl",
@@ -299,7 +310,8 @@ enum class ObdPid(
         defaultWarning = 140f,
         defaultDanger = 180f,
         decimals = 0,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.WHEEL_ABS
     ),
     WHEEL_SPD_RR(
         id = "wheel_spd_rr",
@@ -315,7 +327,8 @@ enum class ObdPid(
         defaultWarning = 140f,
         defaultDanger = 180f,
         decimals = 0,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.WHEEL_ABS
     ),
 
     // Standard OBD2 engine / tuning / diagnostics sensors (Mode 01 on PCM 7E0)
@@ -333,7 +346,8 @@ enum class ObdPid(
         defaultWarning = 34f,
         defaultDanger = 40f,
         decimals = 1,
-        defaultPollingClass = PollingClass.FAST
+        defaultPollingClass = PollingClass.FAST,
+        group = PidGroup.TUNING
     ),
     ENGINE_LOAD(
         id = "load",
@@ -349,7 +363,8 @@ enum class ObdPid(
         defaultWarning = 85f,
         defaultDanger = 96f,
         decimals = 0,
-        defaultPollingClass = PollingClass.FAST
+        defaultPollingClass = PollingClass.FAST,
+        group = PidGroup.ENGINE
     ),
     THROTTLE(
         id = "throttle",
@@ -365,7 +380,8 @@ enum class ObdPid(
         defaultWarning = 88f,
         defaultDanger = 96f,
         decimals = 0,
-        defaultPollingClass = PollingClass.FAST
+        defaultPollingClass = PollingClass.FAST,
+        group = PidGroup.ENGINE
     ),
     PEDAL_POS(
         id = "pedal_pos",
@@ -381,7 +397,8 @@ enum class ObdPid(
         defaultWarning = 90f,
         defaultDanger = 98f,
         decimals = 0,
-        defaultPollingClass = PollingClass.FAST
+        defaultPollingClass = PollingClass.FAST,
+        group = PidGroup.ENGINE
     ),
     MAP(
         id = "map",
@@ -397,7 +414,8 @@ enum class ObdPid(
         defaultWarning = 98f,
         defaultDanger = 103f,
         decimals = 0,
-        defaultPollingClass = PollingClass.FAST
+        defaultPollingClass = PollingClass.FAST,
+        group = PidGroup.TUNING
     ),
     MAF(
         id = "maf",
@@ -413,7 +431,8 @@ enum class ObdPid(
         defaultWarning = 140f,
         defaultDanger = 165f,
         decimals = 1,
-        defaultPollingClass = PollingClass.FAST
+        defaultPollingClass = PollingClass.FAST,
+        group = PidGroup.TUNING
     ),
     RPM_OBD(
         id = "rpm",
@@ -429,7 +448,8 @@ enum class ObdPid(
         defaultWarning = 6800f,
         defaultDanger = 7350f,
         decimals = 0,
-        defaultPollingClass = PollingClass.FAST
+        defaultPollingClass = PollingClass.FAST,
+        group = PidGroup.ENGINE
     ),
     VEHICLE_SPEED(
         id = "vehicle_speed",
@@ -445,7 +465,8 @@ enum class ObdPid(
         defaultWarning = 135f,
         defaultDanger = 180f,
         decimals = 0,
-        defaultPollingClass = PollingClass.FAST
+        defaultPollingClass = PollingClass.FAST,
+        group = PidGroup.ENGINE
     ),
     STFT(
         id = "stft",
@@ -458,10 +479,11 @@ enum class ObdPid(
         imperialUnit = "%",
         defaultMin = -25f,
         defaultMax = 25f,
-        defaultWarning = 12f,
-        defaultDanger = 18f,
+        defaultWarning = -12f,
+        defaultDanger = 12f,
         decimals = 1,
-        defaultPollingClass = PollingClass.FAST
+        defaultPollingClass = PollingClass.FAST,
+        group = PidGroup.TUNING
     ),
     LTFT(
         id = "ltft",
@@ -474,10 +496,11 @@ enum class ObdPid(
         imperialUnit = "%",
         defaultMin = -25f,
         defaultMax = 25f,
-        defaultWarning = 10f,
-        defaultDanger = 15f,
+        defaultWarning = -10f,
+        defaultDanger = 10f,
         decimals = 1,
-        defaultPollingClass = PollingClass.MEDIUM
+        defaultPollingClass = PollingClass.MEDIUM,
+        group = PidGroup.TUNING
     ),
     AFR_CMD(
         id = "afr_cmd",
@@ -490,10 +513,11 @@ enum class ObdPid(
         imperialUnit = "AFR",
         defaultMin = 0.70f,
         defaultMax = 1.30f,
-        defaultWarning = 1.08f,
-        defaultDanger = 1.18f,
+        defaultWarning = 0.78f,
+        defaultDanger = 1.08f,
         decimals = 2,
-        defaultPollingClass = PollingClass.FAST
+        defaultPollingClass = PollingClass.FAST,
+        group = PidGroup.TUNING
     ),
     O2_LAMBDA(
         id = "o2_lambda",
@@ -506,10 +530,11 @@ enum class ObdPid(
         imperialUnit = "AFR",
         defaultMin = 0.70f,
         defaultMax = 1.30f,
-        defaultWarning = 1.08f,
-        defaultDanger = 1.18f,
+        defaultWarning = 0.78f,
+        defaultDanger = 1.08f,
         decimals = 2,
-        defaultPollingClass = PollingClass.FAST
+        defaultPollingClass = PollingClass.FAST,
+        group = PidGroup.TUNING
     ),
     FUEL_RAIL_P(
         id = "fuel_rail_p",
@@ -525,7 +550,8 @@ enum class ObdPid(
         defaultWarning = 195f,
         defaultDanger = 210f,
         decimals = 0,
-        defaultPollingClass = PollingClass.MEDIUM
+        defaultPollingClass = PollingClass.MEDIUM,
+        group = PidGroup.TUNING
     ),
     CAT_TEMP(
         id = "cat_temp",
@@ -541,7 +567,8 @@ enum class ObdPid(
         defaultWarning = 860f,
         defaultDanger = 930f,
         decimals = 0,
-        defaultPollingClass = PollingClass.MEDIUM
+        defaultPollingClass = PollingClass.MEDIUM,
+        group = PidGroup.TUNING
     ),
     FUEL_LEVEL(
         id = "fuel",
@@ -554,10 +581,11 @@ enum class ObdPid(
         imperialUnit = "%",
         defaultMin = 0f,
         defaultMax = 100f,
-        defaultWarning = 95f,
-        defaultDanger = 99f,
+        defaultWarning = 15f,
+        defaultDanger = 95f,
         decimals = 0,
-        defaultPollingClass = PollingClass.SLOW
+        defaultPollingClass = PollingClass.SLOW,
+        group = PidGroup.ENGINE
     );
 
     fun unitFor(units: UnitSystem): String = when (units) {
@@ -568,7 +596,7 @@ enum class ObdPid(
     fun convertFromMetric(value: Float, units: UnitSystem): Float = when (units) {
         UnitSystem.METRIC -> value
         UnitSystem.IMPERIAL -> when (this) {
-            COOLANT, OIL_TEMP, INTAKE_TEMP, AMBIENT_TEMP, CAT_TEMP,
+            COOLANT, OIL_TEMP, INTAKE_TEMP, CAT_TEMP,
             TPMS_FL_T, TPMS_FR_T, TPMS_RL_T, TPMS_RR_T -> value * 9f / 5f + 32f
             TPMS_FL_P, TPMS_FR_P, TPMS_RL_P, TPMS_RR_P, FUEL_RAIL_P -> value * 14.5038f
             MAP -> value * 0.145038f
@@ -593,15 +621,17 @@ enum class ObdPid(
         }
     }
 
+    fun wheelPeers(): List<ObdPid> = when (this) {
+        in TPMS_PRESSURE_PIDS -> TPMS_PRESSURE_PIDS
+        in TPMS_TEMP_PIDS -> TPMS_TEMP_PIDS
+        in WHEEL_SPEED_PIDS -> WHEEL_SPEED_PIDS
+        else -> listOf(this)
+    }
+
     companion object {
         val TPMS_PRESSURE_PIDS = listOf(TPMS_FL_P, TPMS_RL_P, TPMS_FR_P, TPMS_RR_P)
         val TPMS_TEMP_PIDS = listOf(TPMS_FL_T, TPMS_RL_T, TPMS_FR_T, TPMS_RR_T)
         val WHEEL_SPEED_PIDS = listOf(WHEEL_SPD_FL, WHEEL_SPD_FR, WHEEL_SPD_RL, WHEEL_SPD_RR)
-        val ALL_TPMS_PIDS = TPMS_PRESSURE_PIDS + TPMS_TEMP_PIDS
-
-        val MX5_PRIMARY_PIDS = listOf(
-            OIL_TEMP, INTAKE_TEMP, COOLANT, VOLTAGE, AMBIENT_TEMP
-        ) + ALL_TPMS_PIDS + WHEEL_SPEED_PIDS
 
         fun fromId(id: String?): ObdPid? = entries.firstOrNull { it.id == id }
     }
@@ -614,17 +644,6 @@ enum class UnitSystem(val id: String, val label: String) {
     companion object {
         fun fromId(id: String?): UnitSystem =
             entries.firstOrNull { it.id == id } ?: METRIC
-    }
-}
-
-enum class GaugeStyle(val id: String, val label: String) {
-    NEEDLE("needle", "Ago"),
-    ARC("arc", "Arco"),
-    MINIMAL("minimal", "Minimal");
-
-    companion object {
-        fun fromId(id: String?): GaugeStyle =
-            entries.firstOrNull { it.id == id } ?: ARC
     }
 }
 
@@ -680,68 +699,218 @@ enum class ValuesGridLayout(val id: String, val label: String, val count: Int) {
     }
 }
 
-enum class GaugeTheme(
-    val id: String,
-    val label: String,
-    val primaryArgb: Int,
-    val secondaryArgb: Int,
-    val accentArgb: Int,
-    val warningArgb: Int,
-    val dangerArgb: Int
-) {
-    CYAN_SPORT(
-        id = "cyan",
-        label = "Cyan Sport",
-        primaryArgb = 0xFF00E5FF.toInt(),
-        secondaryArgb = 0xFF3D7BFF.toInt(),
-        accentArgb = 0xFF00E676.toInt(),
-        warningArgb = 0xFFFFB300.toInt(),
-        dangerArgb = 0xFFFF3D57.toInt()
-    );
-
-    companion object {
-        fun fromId(id: String?): GaugeTheme = CYAN_SPORT
-    }
-}
-
 object TelemetryPalette {
     val swatches: List<Pair<String, Int>> = listOf(
         "Ciano" to 0xFF00E5FF.toInt(),
+        "Azzurro" to 0xFF4FC3F7.toInt(),
         "Verde" to 0xFF00E676.toInt(),
         "Giallo" to 0xFFFFB300.toInt(),
+        "Arancione" to 0xFFFF7043.toInt(),
         "Rosso" to 0xFFFF3D57.toInt(),
         "Blu" to 0xFF448AFF.toInt(),
-        "Arancione" to 0xFFFF7043.toInt(),
         "Viola" to 0xFFC084FC.toInt(),
         "Bianco" to 0xFFE6EDF5.toInt()
     )
+}
 
-    val defaultGraphColors: List<Int> = listOf(
-        0xFF00E5FF.toInt(),
-        0xFF00E676.toInt(),
-        0xFFFFB300.toInt(),
-        0xFFC084FC.toInt()
-    )
+/**
+ * Global per-sensor visual theme (2 or 3 bands, thresholds, scale, colors).
+ * Shared identically across TOP_VIEW, VALUES, GRAPH, and the phone preview.
+ */
+data class SensorTheme(
+    val pid: ObdPid,
+    val bandMode: BandMode,
+    val minMetric: Float,
+    val maxMetric: Float,
+    val thresholdLowMetric: Float,
+    val thresholdHighMetric: Float,
+    val lowColorArgb: Int,
+    val normalColorArgb: Int,
+    val highColorArgb: Int,
+    val graphColorArgb: Int
+) {
+    fun resolveColor(value: Float?, mutedColor: Int): Int {
+        if (value == null) return mutedColor
+        return when (bandMode) {
+            BandMode.TWO_BAND -> if (value >= thresholdHighMetric) highColorArgb else normalColorArgb
+            BandMode.THREE_BAND -> when {
+                value < thresholdLowMetric -> lowColorArgb
+                value <= thresholdHighMetric -> normalColorArgb
+                else -> highColorArgb
+            }
+        }
+    }
+
+    fun isDanger(value: Float?): Boolean {
+        if (value == null) return false
+        return when (bandMode) {
+            BandMode.TWO_BAND -> value >= thresholdHighMetric
+            BandMode.THREE_BAND -> when {
+                pid in ObdPid.TPMS_PRESSURE_PIDS -> value < thresholdLowMetric
+                else -> value > thresholdHighMetric || (pid == ObdPid.VOLTAGE && value < thresholdLowMetric)
+            }
+        }
+    }
+
+    fun progressFraction(value: Float?): Float {
+        if (value == null) return 0f
+        val span = (maxMetric - minMetric).coerceAtLeast(0.01f)
+        return ((value - minMetric) / span).coerceIn(0f, 1f)
+    }
+
+    companion object {
+        private const val CYAN = 0xFF00E5FF.toInt()
+        private const val LIGHT_BLUE = 0xFF4FC3F7.toInt()
+        private const val ICE_WHITE = 0xFFD6E2EE.toInt()
+        private const val GREEN = 0xFF00E676.toInt()
+        private const val AMBER = 0xFFFFB300.toInt()
+        private const val ORANGE = 0xFFFF7043.toInt()
+        private const val RED = 0xFFFF3D57.toInt()
+        private const val BLUE = 0xFF448AFF.toInt()
+        private const val SPEED_CYAN = 0xFF8BE9FD.toInt()
+        private const val PURPLE = 0xFFC084FC.toInt()
+
+        fun defaultFor(pid: ObdPid): SensorTheme = when (pid) {
+            ObdPid.OIL_TEMP -> SensorTheme(
+                pid = pid,
+                bandMode = BandMode.THREE_BAND,
+                minMetric = 40f,
+                maxMetric = 140f,
+                thresholdLowMetric = 75f,
+                thresholdHighMetric = 115f,
+                lowColorArgb = AMBER,
+                normalColorArgb = GREEN,
+                highColorArgb = RED,
+                graphColorArgb = AMBER
+            )
+            ObdPid.COOLANT -> SensorTheme(
+                pid = pid,
+                bandMode = BandMode.THREE_BAND,
+                minMetric = 40f,
+                maxMetric = 120f,
+                thresholdLowMetric = 70f,
+                thresholdHighMetric = 102f,
+                lowColorArgb = AMBER,
+                normalColorArgb = GREEN,
+                highColorArgb = RED,
+                graphColorArgb = CYAN
+            )
+            ObdPid.INTAKE_TEMP -> SensorTheme(
+                pid = pid,
+                bandMode = BandMode.THREE_BAND,
+                minMetric = 0f,
+                maxMetric = 75f,
+                thresholdLowMetric = 18f,
+                thresholdHighMetric = 38f,
+                lowColorArgb = LIGHT_BLUE,
+                normalColorArgb = GREEN,
+                highColorArgb = AMBER,
+                graphColorArgb = GREEN
+            )
+            ObdPid.VOLTAGE -> SensorTheme(
+                pid = pid,
+                bandMode = BandMode.THREE_BAND,
+                minMetric = 10.5f,
+                maxMetric = 15.5f,
+                thresholdLowMetric = 12.3f,
+                thresholdHighMetric = 14.8f,
+                lowColorArgb = AMBER,
+                normalColorArgb = CYAN,
+                highColorArgb = RED,
+                graphColorArgb = BLUE
+            )
+            ObdPid.TPMS_FL_P, ObdPid.TPMS_FR_P, ObdPid.TPMS_RL_P, ObdPid.TPMS_RR_P -> SensorTheme(
+                pid = pid,
+                bandMode = BandMode.THREE_BAND,
+                minMetric = 1.4f,
+                maxMetric = 2.8f,
+                thresholdLowMetric = 2.00f,
+                thresholdHighMetric = 2.10f,
+                lowColorArgb = RED,
+                normalColorArgb = GREEN,
+                highColorArgb = AMBER,
+                graphColorArgb = GREEN
+            )
+            ObdPid.TPMS_FL_T, ObdPid.TPMS_FR_T, ObdPid.TPMS_RL_T, ObdPid.TPMS_RR_T -> SensorTheme(
+                pid = pid,
+                bandMode = BandMode.TWO_BAND,
+                minMetric = 0f,
+                maxMetric = 95f,
+                thresholdLowMetric = 40f,
+                thresholdHighMetric = 65f,
+                lowColorArgb = LIGHT_BLUE,
+                normalColorArgb = ICE_WHITE,
+                highColorArgb = AMBER,
+                graphColorArgb = ORANGE
+            )
+            ObdPid.WHEEL_SPD_FL, ObdPid.WHEEL_SPD_FR, ObdPid.WHEEL_SPD_RL, ObdPid.WHEEL_SPD_RR -> SensorTheme(
+                pid = pid,
+                bandMode = BandMode.TWO_BAND,
+                minMetric = 0f,
+                maxMetric = 200f,
+                thresholdLowMetric = 50f,
+                thresholdHighMetric = 140f,
+                lowColorArgb = LIGHT_BLUE,
+                normalColorArgb = SPEED_CYAN,
+                highColorArgb = AMBER,
+                graphColorArgb = SPEED_CYAN
+            )
+            ObdPid.STFT, ObdPid.LTFT -> SensorTheme(
+                pid = pid,
+                bandMode = BandMode.THREE_BAND,
+                minMetric = -25f,
+                maxMetric = 25f,
+                thresholdLowMetric = -10f,
+                thresholdHighMetric = 10f,
+                lowColorArgb = AMBER,
+                normalColorArgb = GREEN,
+                highColorArgb = RED,
+                graphColorArgb = PURPLE
+            )
+            ObdPid.AFR_CMD, ObdPid.O2_LAMBDA -> SensorTheme(
+                pid = pid,
+                bandMode = BandMode.THREE_BAND,
+                minMetric = 0.70f,
+                maxMetric = 1.30f,
+                thresholdLowMetric = 0.78f,
+                thresholdHighMetric = 1.08f,
+                lowColorArgb = LIGHT_BLUE,
+                normalColorArgb = GREEN,
+                highColorArgb = RED,
+                graphColorArgb = CYAN
+            )
+            ObdPid.TIMING -> SensorTheme(
+                pid = pid,
+                bandMode = BandMode.TWO_BAND,
+                minMetric = pid.defaultMin,
+                maxMetric = pid.defaultMax,
+                thresholdLowMetric = 5f,
+                thresholdHighMetric = pid.defaultWarning,
+                lowColorArgb = LIGHT_BLUE,
+                normalColorArgb = CYAN,
+                highColorArgb = AMBER,
+                graphColorArgb = PURPLE
+            )
+            else -> SensorTheme(
+                pid = pid,
+                bandMode = BandMode.TWO_BAND,
+                minMetric = pid.defaultMin,
+                maxMetric = pid.defaultMax,
+                thresholdLowMetric = pid.defaultMin,
+                thresholdHighMetric = pid.defaultWarning,
+                lowColorArgb = AMBER,
+                normalColorArgb = CYAN,
+                highColorArgb = RED,
+                graphColorArgb = CYAN
+            )
+        }
+    }
 }
 
 data class GaugeSlotConfig(
     val slotIndex: Int,
-    val pid: ObdPid,
-    val minMetric: Float = pid.defaultMin,
-    val maxMetric: Float = pid.defaultMax,
-    val warningMetric: Float = pid.defaultWarning,
-    val dangerMetric: Float = pid.defaultDanger,
-    val normalColorArgb: Int = defaultNormalColor(pid),
-    val warningColorArgb: Int = 0xFFFFB300.toInt(),
-    val dangerColorArgb: Int = 0xFFFF3D57.toInt()
-) {
-    companion object {
-        fun defaultNormalColor(pid: ObdPid): Int = when {
-            pid == ObdPid.OIL_TEMP || pid in ObdPid.TPMS_PRESSURE_PIDS -> 0xFF00E676.toInt()
-            else -> 0xFF00E5FF.toInt()
-        }
-    }
-}
+    val pid: ObdPid
+)
 
 data class PollingIntervals(
     val fastMs: Long = 250L,
@@ -758,11 +927,12 @@ data class PollingIntervals(
 
 data class DashboardConfig(
     val activePage: DashboardPage = DashboardPage.TOP_VIEW,
-    val style: GaugeStyle = GaugeStyle.ARC,
-    val theme: GaugeTheme = GaugeTheme.CYAN_SPORT,
     val unitSystem: UnitSystem = UnitSystem.METRIC,
-    // Top-down view options
+    // Top-down view options (4 wheels always visible; hood, IAT, voltage toggleable)
+    val showHoodSensor: Boolean = true,
     val hoodSensor: HoodSensor = HoodSensor.OIL,
+    val showIntakeTemp: Boolean = true,
+    val showBatteryVoltage: Boolean = true,
     val wheelMetrics: Set<WheelMetric> = WheelMetric.DEFAULT_SET,
     // Values layout options (1..6 sensors)
     val valuesGridLayout: ValuesGridLayout = ValuesGridLayout.GRID_2X2,
@@ -770,20 +940,19 @@ data class DashboardConfig(
     // Graph layout options (1..4 traces)
     val graphCount: Int = 3,
     val graphPids: List<ObdPid> = defaultGraphPids(),
-    val graphColors: List<Int> = TelemetryPalette.defaultGraphColors,
-    // Thresholds
-    val tpmsMinBar: Float = 2.00f,
-    val tpmsMaxBar: Float = 2.10f,
-    val oilColdMaxC: Float = 75f,
-    val oilHotMinC: Float = 115f,
-    // BLE & 3-tier configurable polling
+    // Global per-sensor themes (colors & 2/3-band thresholds across all layouts)
+    val sensorThemes: Map<ObdPid, SensorTheme> = emptyMap(),
+    // BLE, reminder & 3-tier configurable polling
     val savedDeviceAddress: String? = null,
     val savedDeviceName: String? = null,
     val autoReconnect: Boolean = true,
+    val disconnectReminderEnabled: Boolean = true,
     val pollingIntervals: PollingIntervals = PollingIntervals(),
     val pidPollingOverrides: Map<ObdPid, PollingClass> = emptyMap(),
     val oilTempUseGenericPid: Boolean = false
 ) {
+    fun themeFor(pid: ObdPid): SensorTheme = sensorThemes[pid] ?: SensorTheme.defaultFor(pid)
+
     fun slotFor(index: Int): GaugeSlotConfig =
         slots.getOrNull(index) ?: defaultSlots().getOrElse(index) { GaugeSlotConfig(index, ObdPid.OIL_TEMP) }
 
@@ -795,9 +964,6 @@ data class DashboardConfig(
             graphPids.getOrElse(it) { defaultGraphPids().getOrElse(it) { ObdPid.OIL_TEMP } }
         }
 
-    fun graphColorFor(index: Int): Int =
-        graphColors.getOrElse(index) { TelemetryPalette.defaultGraphColors.getOrElse(index) { 0xFF00E5FF.toInt() } }
-
     fun pollingClassFor(pid: ObdPid): PollingClass =
         pidPollingOverrides[pid] ?: pid.defaultPollingClass
 
@@ -805,13 +971,13 @@ data class DashboardConfig(
         pollingIntervals.intervalFor(pollingClassFor(pid))
 
     /**
-     * Computes ONLY the PIDs visibly displayed on the active layout.
+     * Computes ONLY the PIDs visibly displayed on the active layout (skipping hidden top-view fields).
      */
     fun activeDisplayedPids(): List<ObdPid> = when (activePage) {
         DashboardPage.TOP_VIEW -> buildList {
-            add(hoodSensor.pid)
-            add(ObdPid.INTAKE_TEMP)
-            add(ObdPid.VOLTAGE)
+            if (showHoodSensor) add(hoodSensor.pid)
+            if (showIntakeTemp) add(ObdPid.INTAKE_TEMP)
+            if (showBatteryVoltage) add(ObdPid.VOLTAGE)
             if (WheelMetric.PRESSURE in wheelMetrics) addAll(ObdPid.TPMS_PRESSURE_PIDS)
             if (WheelMetric.TEMPERATURE in wheelMetrics) addAll(ObdPid.TPMS_TEMP_PIDS)
             if (WheelMetric.SPEED in wheelMetrics) addAll(ObdPid.WHEEL_SPEED_PIDS)
@@ -820,10 +986,6 @@ data class DashboardConfig(
         DashboardPage.GRAPH -> activeGraphPids()
     }.distinct()
 
-    /**
-     * Adapts graph refresh cadence to the fastest sensor currently shown on the graph,
-     * clamped to at least 100 ms (max 10 fps) to keep the phone cool.
-     */
     fun graphRenderMinIntervalMs(): Long {
         val fastestMs = activeGraphPids().minOfOrNull { pollingIntervalFor(it) } ?: pollingIntervals.slowMs
         return fastestMs.coerceIn(100L, 10_000L)
@@ -835,7 +997,7 @@ data class DashboardConfig(
             GaugeSlotConfig(1, ObdPid.INTAKE_TEMP),
             GaugeSlotConfig(2, ObdPid.COOLANT),
             GaugeSlotConfig(3, ObdPid.VOLTAGE),
-            GaugeSlotConfig(4, ObdPid.AMBIENT_TEMP),
+            GaugeSlotConfig(4, ObdPid.TIMING),
             GaugeSlotConfig(5, ObdPid.ENGINE_LOAD)
         )
 
