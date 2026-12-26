@@ -224,7 +224,7 @@ class GaugeCanvasRenderer(context: Context? = null) {
         // 1. Optional Mid-Left sensor — in front of the nose (no '>' chevron)
         val nowMs = System.currentTimeMillis()
         val leftCx = left + leftReserveW * 0.44f
-        val leftMaxTextW = (leftReserveW * 0.88f).coerceAtLeast(60f)
+        val leftMaxTextW = (leftReserveW * 0.94f).coerceAtLeast(64f)
         if (config.showIntakeTemp) {
             val pid = config.topViewLeftMidPid
             val raw = snapshot.values[pid]
@@ -232,20 +232,27 @@ class GaugeCanvasRenderer(context: Context? = null) {
             val baseColor = config.themeFor(pid).resolveColor(raw, colorMuted)
             val color = if (stale && raw != null) withAlpha(baseColor, 115) else baseColor
             val str = formatCompactTopViewValue(pid, raw, config.unitSystem)
-
-            textPaint.typeface = monoTypeface
             val baseSize = (ch * 0.145f).coerceIn(28f, 68f)
-            textPaint.textSize = fitTextSize(str, baseSize, leftMaxTextW, 18f)
-            textPaint.color = color
-            val baselineY = midY + textPaint.textSize * 0.34f
-            canvas.drawText(str, leftCx, baselineY, textPaint)
+
+            val drawn = drawTopViewSensorWithIcon(
+                canvas = canvas,
+                pid = pid,
+                valueStr = str,
+                cx = leftCx,
+                cy = midY,
+                maxWidth = leftMaxTextW,
+                preferredTextSize = baseSize,
+                minTextSize = 18f,
+                color = color,
+                withShadow = false
+            )
             if (stale && raw != null) {
                 fillPaint.color = colorWarn
-                canvas.drawCircle(leftCx + textPaint.measureText(str) * 0.5f + 7f, midY - textPaint.textSize * 0.25f, 4f, fillPaint)
+                canvas.drawCircle(drawn.right + 7f, midY - drawn.height() * 0.25f, 4f, fillPaint)
             }
 
-            val halfW = maxOf(textPaint.measureText(str) * 0.5f + 16f, leftReserveW * 0.48f)
-            val halfH = maxOf(textPaint.textSize * 0.7f + 12f, 36f)
+            val halfW = maxOf(drawn.width() * 0.5f + 16f, leftReserveW * 0.48f)
+            val halfH = maxOf(drawn.height() * 0.7f + 12f, 36f)
             outHitBoxes?.add(SensorHitBox(RectF(leftCx - halfW, midY - halfH, leftCx + halfW, midY + halfH), SensorHitTarget.IntakeTemp))
         }
 
@@ -257,52 +264,63 @@ class GaugeCanvasRenderer(context: Context? = null) {
             val baseColor = config.themeFor(pid).resolveColor(raw, colorMuted)
             val color = if (stale && raw != null) withAlpha(baseColor, 115) else baseColor
             val str = formatCompactTopViewValue(pid, raw, config.unitSystem)
-            textPaint.typeface = monoTypeface
             val baseSize = (ch * 0.095f).coerceIn(20f, 38f)
-            textPaint.textSize = fitTextSize(str, baseSize, leftMaxTextW, 16f)
-            textPaint.color = color
-            canvas.drawText(str, leftCx, botWheelTextY + textPaint.textSize * 0.34f, textPaint)
+
+            val drawn = drawTopViewSensorWithIcon(
+                canvas = canvas,
+                pid = pid,
+                valueStr = str,
+                cx = leftCx,
+                cy = botWheelTextY,
+                maxWidth = leftMaxTextW,
+                preferredTextSize = baseSize,
+                minTextSize = 16f,
+                color = color,
+                withShadow = false
+            )
             if (stale && raw != null) {
                 fillPaint.color = colorWarn
-                canvas.drawCircle(leftCx + textPaint.measureText(str) * 0.5f + 6f, botWheelTextY - textPaint.textSize * 0.2f, 3.5f, fillPaint)
+                canvas.drawCircle(drawn.right + 6f, botWheelTextY - drawn.height() * 0.2f, 3.5f, fillPaint)
             }
 
-            val halfW = maxOf(textPaint.measureText(str) * 0.5f + 14f, leftReserveW * 0.48f)
-            val halfH = maxOf(textPaint.textSize * 0.85f + 10f, 32f)
+            val halfW = maxOf(drawn.width() * 0.5f + 14f, leftReserveW * 0.48f)
+            val halfH = maxOf(drawn.height() * 0.85f + 10f, 32f)
             outHitBoxes?.add(SensorHitBox(RectF(leftCx - halfW, botWheelTextY - halfH, leftCx + halfW, botWheelTextY + halfH), SensorHitTarget.BatteryVoltage))
         }
 
-        // 3. Optional Hood Sensor — freely configurable PID
+        // 3. Optional Hood Sensor — drawn directly on the car image (no pill), +10% wider centered bounds
         if (config.showHoodSensor) {
             val hoodPid = config.topViewHoodPid
             val hoodRaw = snapshot.values[hoodPid]
             val hoodStale = snapshot.isPidStale(hoodPid, config, nowMs)
             val baseHoodColor = config.themeFor(hoodPid).resolveColor(hoodRaw, colorMuted)
-            val hoodColor = if (hoodStale && hoodRaw != null) withAlpha(baseHoodColor, 115) else baseHoodColor
+            val hoodColor = if (hoodStale && hoodRaw != null) withAlpha(baseHoodColor, 125) else baseHoodColor
             val hoodStr = formatCompactTopViewValue(hoodPid, hoodRaw, config.unitSystem)
 
-            val pillW = (carW * 0.255f).coerceIn(82f, 170f)
-            val pillH = (carH * 0.35f).coerceIn(52f, 108f)
-            rectF.set(hoodCx - pillW * 0.5f, midY - pillH * 0.5f, hoodCx + pillW * 0.5f, midY + pillH * 0.5f)
-            fillPaint.color = 0xCC06090E.toInt()
-            canvas.drawRoundRect(rectF, pillH * 0.30f, pillH * 0.30f, fillPaint)
-            strokePaint.color = if (hoodStale && hoodRaw != null) withAlpha(colorWarn, 170) else hoodColor
-            strokePaint.strokeWidth = 3f
-            canvas.drawRoundRect(rectF, pillH * 0.30f, pillH * 0.30f, strokePaint)
+            val hoodW = (carW * 0.255f).coerceIn(82f, 170f) * 1.10f
+            val hoodH = (carH * 0.35f).coerceIn(52f, 108f) * 1.10f
+            val baseSize = (hoodH * 0.58f).coerceIn(26f, 64f)
 
-            textPaint.typeface = monoTypeface
-            val baseSize = (pillH * 0.60f).coerceIn(26f, 62f)
-            textPaint.textSize = fitTextSize(hoodStr, baseSize, pillW * 0.84f, 18f)
-            textPaint.color = hoodColor
-            canvas.drawText(hoodStr, hoodCx, midY + textPaint.textSize * 0.34f, textPaint)
+            val drawn = drawTopViewSensorWithIcon(
+                canvas = canvas,
+                pid = hoodPid,
+                valueStr = hoodStr,
+                cx = hoodCx,
+                cy = midY,
+                maxWidth = hoodW,
+                preferredTextSize = baseSize,
+                minTextSize = 18f,
+                color = hoodColor,
+                withShadow = true
+            )
             if (hoodStale && hoodRaw != null) {
                 fillPaint.color = colorWarn
-                canvas.drawCircle(rectF.right - 12f, rectF.top + 12f, 4f, fillPaint)
+                canvas.drawCircle(drawn.right + 7f, midY - drawn.height() * 0.28f, 4f, fillPaint)
             }
 
             outHitBoxes?.add(
                 SensorHitBox(
-                    RectF(rectF.left - 8f, rectF.top - 8f, rectF.right + 8f, rectF.bottom + 8f),
+                    RectF(hoodCx - hoodW * 0.5f, midY - hoodH * 0.5f, hoodCx + hoodW * 0.5f, midY + hoodH * 0.5f),
                     SensorHitTarget.Hood
                 )
             )
@@ -766,6 +784,70 @@ class GaugeCanvasRenderer(context: Context? = null) {
         } else {
             (preferredSize * (maxWidth / measured)).coerceAtLeast(minSize)
         }
+    }
+
+    private fun drawTopViewSensorWithIcon(
+        canvas: Canvas,
+        pid: ObdPid,
+        valueStr: String,
+        cx: Float,
+        cy: Float,
+        maxWidth: Float,
+        preferredTextSize: Float,
+        minTextSize: Float,
+        color: Int,
+        withShadow: Boolean
+    ): RectF {
+        leftTextPaint.typeface = monoTypeface
+        val hasIcon = TopViewSensorIcons.hasIcon(pid)
+        val iconRatio = 0.84f
+        val gapRatio = 0.20f
+
+        leftTextPaint.textSize = preferredTextSize
+        val rawTextW = leftTextPaint.measureText(valueStr)
+        val totalPrefW = if (hasIcon) {
+            rawTextW + preferredTextSize * (iconRatio + gapRatio)
+        } else {
+            rawTextW
+        }
+
+        val textSize = if (totalPrefW <= maxWidth || totalPrefW <= 0f) {
+            preferredTextSize
+        } else {
+            (preferredTextSize * (maxWidth / totalPrefW)).coerceAtLeast(minTextSize)
+        }
+
+        leftTextPaint.textSize = textSize
+        val textW = leftTextPaint.measureText(valueStr)
+        val iconSize = if (hasIcon) textSize * iconRatio else 0f
+        val gap = if (hasIcon) textSize * gapRatio else 0f
+        val groupW = iconSize + gap + textW
+        val groupLeft = cx - groupW * 0.5f
+        val baselineY = cy + textSize * 0.34f
+        val iconTop = cy - iconSize * 0.50f
+        val textLeft = groupLeft + iconSize + gap
+
+        if (withShadow) {
+            val shadowColor = 0xCC000000.toInt()
+            val shadowOffset = (textSize * 0.055f).coerceIn(1.5f, 3.0f)
+            if (hasIcon) {
+                TopViewSensorIcons.draw(
+                    canvas, pid, groupLeft, iconTop + shadowOffset, iconSize, shadowColor, fillPaint, strokePaint
+                )
+            }
+            leftTextPaint.color = shadowColor
+            canvas.drawText(valueStr, textLeft, baselineY + shadowOffset, leftTextPaint)
+        }
+
+        if (hasIcon) {
+            TopViewSensorIcons.draw(
+                canvas, pid, groupLeft, iconTop, iconSize, color, fillPaint, strokePaint
+            )
+        }
+        leftTextPaint.color = color
+        canvas.drawText(valueStr, textLeft, baselineY, leftTextPaint)
+
+        return RectF(groupLeft, cy - textSize * 0.52f, groupLeft + groupW, cy + textSize * 0.52f)
     }
 
     private fun withAlpha(color: Int, alpha: Int): Int =
