@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.MiatAAApp
 import com.example.ble.TelemetryForegroundService
 import com.example.data.BleDeviceInfo
+import com.example.data.CarDisplayInfo
 import com.example.data.ConnectionState
 import com.example.data.DashboardConfig
 import com.example.data.DashboardPage
@@ -17,6 +18,8 @@ import com.example.data.PollingClass
 import com.example.data.PollingIntervals
 import com.example.data.SensorTheme
 import com.example.data.TelemetrySnapshot
+import android.content.Intent
+import com.example.data.SessionLogSummary
 import com.example.data.UnitSystem
 import com.example.data.ValuesGridLayout
 import com.example.data.WheelMetric
@@ -31,7 +34,9 @@ data class MainUiState(
     val telemetry: TelemetrySnapshot = TelemetrySnapshot(),
     val connectionState: ConnectionState = ConnectionState.Disconnected,
     val discoveredDevices: List<BleDeviceInfo> = emptyList(),
-    val gattDebug: GattDebugInfo = GattDebugInfo()
+    val gattDebug: GattDebugInfo = GattDebugInfo(),
+    val sessionLogs: List<SessionLogSummary> = emptyList(),
+    val carDisplayInfo: CarDisplayInfo = CarDisplayInfo()
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -53,6 +58,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             discoveredDevices = devices,
             gattDebug = gatt
         )
+    }.combine(telemetryRepo.sessionLogs) { base, logs ->
+        base.copy(sessionLogs = logs)
+    }.combine(telemetryRepo.carDisplayInfo) { base, disp ->
+        base.copy(carDisplayInfo = disp)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -91,6 +100,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearPidBackoff() {
         telemetryRepo.clearPidBackoff()
+    }
+
+    fun getSessionLogText(fileName: String): String =
+        telemetryRepo.getSessionLogText(fileName)
+
+    fun createShareLogIntent(fileName: String): Intent? =
+        telemetryRepo.createShareLogIntent(fileName)
+
+    fun clearSessionLogs() {
+        telemetryRepo.clearSessionLogs()
     }
 
     fun toggleSimulation() {

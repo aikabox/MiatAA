@@ -179,7 +179,10 @@ private fun MiatAARoot(
                             onSetPollingIntervals = viewModel::setPollingIntervals,
                             onSetPidPollingClass = viewModel::setPidPollingClass,
                             onResetPidPollingOverrides = viewModel::resetPidPollingOverrides,
-                            onSetOilTempUseGenericPid = viewModel::setOilTempUseGenericPid
+                            onSetOilTempUseGenericPid = viewModel::setOilTempUseGenericPid,
+                            onReadSessionLog = viewModel::getSessionLogText,
+                            onCreateShareLogIntent = viewModel::createShareLogIntent,
+                            onClearSessionLogs = viewModel::clearSessionLogs
                         )
 
                         AppTab.SETTINGS -> SettingsScreen(

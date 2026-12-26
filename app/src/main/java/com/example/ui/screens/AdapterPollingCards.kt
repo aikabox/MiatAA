@@ -171,6 +171,7 @@ internal fun PidClassAndVerificationCard(
     val debug = state.gattDebug
     val isConnected = state.connectionState is ConnectionState.Connected
     val supportedCount = state.telemetry.pidStatuses.values.count { it == PidStatus.SUPPORTED }
+    val pausedCount = state.telemetry.pidStatuses.values.count { it == PidStatus.PAUSED }
     val unsupportedCount = state.telemetry.pidStatuses.values.count { it == PidStatus.UNSUPPORTED }
 
     Surface(
@@ -230,11 +231,11 @@ internal fun PidClassAndVerificationCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-            } else if (supportedCount > 0 || unsupportedCount > 0) {
+            } else if (supportedCount > 0 || pausedCount > 0 || unsupportedCount > 0) {
                 Text(
-                    text = "Esito test: $supportedCount OK · $unsupportedCount N/D",
+                    text = "Stato PID: $supportedCount OK · $pausedCount in pausa · $unsupportedCount N/D",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (pausedCount > 0) AmberWarn else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -271,6 +272,7 @@ internal fun PidClassAndVerificationCard(
                     val status = state.telemetry.pidStatuses[pid] ?: PidStatus.UNKNOWN
                     val statusColor = when (status) {
                         PidStatus.SUPPORTED -> EmeraldLive
+                        PidStatus.PAUSED -> AmberWarn
                         PidStatus.UNSUPPORTED -> CrimsonDanger
                         PidStatus.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
@@ -311,6 +313,7 @@ internal fun PidClassAndVerificationCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = when (status) {
                                     PidStatus.UNSUPPORTED -> CrimsonDanger
+                                    PidStatus.PAUSED -> AmberWarn
                                     PidStatus.SUPPORTED -> EmeraldLive
                                     PidStatus.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }

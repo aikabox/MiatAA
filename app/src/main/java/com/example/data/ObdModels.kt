@@ -17,6 +17,7 @@ enum class PollingClass(val id: String, val label: String, val shortLabel: Strin
 enum class PidStatus {
     UNKNOWN,
     SUPPORTED,
+    PAUSED,
     UNSUPPORTED
 }
 
@@ -1079,6 +1080,42 @@ data class BleDeviceInfo(
     val isLikelyObd: Boolean
 )
 
+data class CarDisplayInfo(
+    val surfaceWidth: Int = 0,
+    val surfaceHeight: Int = 0,
+    val dpi: Int = 0,
+    val visibleLeft: Int = 0,
+    val visibleTop: Int = 0,
+    val visibleRight: Int = 0,
+    val visibleBottom: Int = 0,
+    val hasVisibleArea: Boolean = false,
+    val stableLeft: Int = 0,
+    val stableTop: Int = 0,
+    val stableRight: Int = 0,
+    val stableBottom: Int = 0,
+    val hasStableArea: Boolean = false,
+    val isSurfaceActive: Boolean = false
+) {
+    val hasSurface: Boolean get() = surfaceWidth > 0 && surfaceHeight > 0
+    val visibleWidth: Int get() = (visibleRight - visibleLeft).coerceAtLeast(0)
+    val visibleHeight: Int get() = (visibleBottom - visibleTop).coerceAtLeast(0)
+    val stableWidth: Int get() = (stableRight - stableLeft).coerceAtLeast(0)
+    val stableHeight: Int get() = (stableBottom - stableTop).coerceAtLeast(0)
+
+    fun toLogSummary(): String {
+        if (!hasSurface) return "Display AA: non ancora rilevato"
+        val vis = if (hasVisibleArea) "${visibleWidth}x${visibleHeight} [$visibleLeft,$visibleTop-$visibleRight,$visibleBottom]" else "—"
+        val stb = if (hasStableArea) "${stableWidth}x${stableHeight} [$stableLeft,$stableTop-$stableRight,$stableBottom]" else "—"
+        return "Display AA: ${surfaceWidth}x${surfaceHeight} @${dpi}dpi | vis=$vis | stb=$stb | attivo=$isSurfaceActive"
+    }
+}
+
+data class SessionLogSummary(
+    val fileName: String,
+    val timestampLabel: String,
+    val sizeBytes: Long
+)
+
 data class GattDebugInfo(
     val serviceUuid: String = "—",
     val writeUuid: String = "—",
@@ -1086,6 +1123,7 @@ data class GattDebugInfo(
     val activeHeader: String = "7E0",
     val mtu: Int = 23,
     val avgLatencyMs: Long = 0L,
+    val pausedCount: Int = 0,
     val isPollingIdle: Boolean = false,
     val isVerifyingPids: Boolean = false,
     val verifyProgress: Int = 0,
@@ -1098,7 +1136,25 @@ data class TelemetrySnapshot(
     val peaks: Map<ObdPid, Float> = emptyMap(),
     val history: Map<ObdPid, List<Float>> = emptyMap(),
     val pidStatuses: Map<ObdPid, PidStatus> = emptyMap(),
+    val lastUpdatedMs: Map<ObdPid, Long> = emptyMap(),
+    val pausedUntilMs: Map<ObdPid, Long> = emptyMap(),
     val isSimulationMode: Boolean = false,
     val hz: Float = 0f,
     val timestampMs: Long = System.currentTimeMillis()
-)
+) {
+    fun isPidPaused(pid: ObdPid, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (isSimulationMode) return false
+        val status = pidStatuses[pid]
+        if (status == PidStatus.UNSUPPORTED) return true
+        val until = pausedUntilMs[pid] ?: 0L
+        return status == PidStatus.PAUSED && until > nowMs
+    }
+
+    fun isPidStale(pid: ObdPid, config: DashboardConfig, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (isSimulationMode) return false
+        if (isPidPaused(pid, nowMs)) return true
+        val last = lastUpdatedMs[pid] ?: return false
+        val staleThreshold = maxOf(config.pollingIntervalFor(pid) * 4L, 6500L)
+        return (nowMs - last) > staleThreshold
+    }
+}

@@ -1,12 +1,15 @@
 package com.example.ble
 
 import android.content.Context
+import android.content.Intent
 import com.example.data.BleDeviceInfo
+import com.example.data.CarDisplayInfo
 import com.example.data.ConnectionState
 import com.example.data.DashboardConfig
 import com.example.data.GattDebugInfo
 import com.example.data.ObdPid
 import com.example.data.PidStatus
+import com.example.data.SessionLogSummary
 import com.example.data.SettingsRepository
 import com.example.data.TelemetrySnapshot
 import kotlinx.coroutines.CoroutineScope
@@ -24,7 +27,7 @@ import kotlin.math.sin
 
 /**
  * Single source of truth for live MX-5 ND telemetry, BLE connection state, visibility state,
- * and dashboard config. Shared by the Phone Companion UI and the Android Auto SurfaceCallback.
+ * session debug logs, and dashboard config. Shared by the Phone Companion UI and Android Auto.
  */
 class TelemetryRepository(
     private val context: Context,
@@ -32,11 +35,17 @@ class TelemetryRepository(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    val sessionLogger: SessionLogger = SessionLogger(context.applicationContext)
+    val sessionLogs: StateFlow<List<SessionLogSummary>> = sessionLogger.savedLogs
+
     private val _config = MutableStateFlow(DashboardConfig())
     val config: StateFlow<DashboardConfig> = _config.asStateFlow()
 
     private val _telemetry = MutableStateFlow(TelemetrySnapshot())
     val telemetry: StateFlow<TelemetrySnapshot> = _telemetry.asStateFlow()
+
+    private val _carDisplayInfo = MutableStateFlow(CarDisplayInfo())
+    val carDisplayInfo: StateFlow<CarDisplayInfo> = _carDisplayInfo.asStateFlow()
 
     @Volatile
     private var isPhoneForeground: Boolean = false
@@ -50,15 +59,23 @@ class TelemetryRepository(
 
     val bleManager: BleObdManager = BleObdManager(
         context = context.applicationContext,
-        onPidValue = { pid, value ->
+        sessionLogger = sessionLogger,
+        onPidValue = { pid, value, timestampMs ->
             if (!_telemetry.value.isSimulationMode) {
-                recordSample(pid, value, isSimulation = false)
+                recordSample(pid, value, isSimulation = false, sampleTimeMs = timestampMs)
             }
         },
-        onPidStatus = { pid, status ->
+        onPidStatus = { pid, status, pausedUntilMs ->
             _telemetry.update { current ->
-                if (current.pidStatuses[pid] == status) current
-                else current.copy(pidStatuses = current.pidStatuses + (pid to status))
+                val newStatuses = if (current.pidStatuses[pid] == status) current.pidStatuses
+                else current.pidStatuses + (pid to status)
+                val newPaused = if (pausedUntilMs != null) {
+                    current.pausedUntilMs + (pid to pausedUntilMs)
+                } else {
+                    current.pausedUntilMs - pid
+                }
+                if (newStatuses === current.pidStatuses && newPaused == current.pausedUntilMs) current
+                else current.copy(pidStatuses = newStatuses, pausedUntilMs = newPaused)
             }
         },
         getActiveDisplayedPids = { _config.value.activeDisplayedPids() },
@@ -66,7 +83,12 @@ class TelemetryRepository(
         getPollingIntervalMs = { pid -> _config.value.pollingIntervalFor(pid) },
         getMinCommandGapMs = { _config.value.pollingIntervals.minCommandGapMs },
         getUseGenericOilPid = { _config.value.oilTempUseGenericPid },
-        onUnexpectedDisconnect = { deviceName ->
+        getSessionSummaryHeader = {
+            val cfg = _config.value
+            val p = cfg.pollingIntervals
+            "Layout: ${cfg.activePage.name} | Polling: R=${p.fastMs}ms M=${p.mediumMs}ms L=${p.slowMs}ms gap=${p.minCommandGapMs}ms | Olio015C=${cfg.oilTempUseGenericPid}\n${_carDisplayInfo.value.toLogSummary()}"
+        },
+        onSessionDisconnect = { deviceName, _ ->
             if (_config.value.disconnectReminderEnabled && !_telemetry.value.isSimulationMode) {
                 DisconnectReminderNotifier.showDisconnectReminder(context, deviceName)
             }
@@ -79,8 +101,16 @@ class TelemetryRepository(
 
     init {
         scope.launch {
+            var lastPage = _config.value.activePage
+            var lastPids = _config.value.activeDisplayedPids()
             settingsRepository.configFlow.collect { newConfig ->
                 _config.value = newConfig
+                val newPids = newConfig.activeDisplayedPids()
+                if (newConfig.activePage != lastPage || newPids != lastPids) {
+                    lastPage = newConfig.activePage
+                    lastPids = newPids
+                    bleManager.logLayoutChange(newConfig.activePage.name, newPids)
+                }
             }
         }
     }
@@ -91,6 +121,51 @@ class TelemetryRepository(
 
     fun setCarSurfaceVisible(visible: Boolean) {
         isCarSurfaceVisible = visible
+    }
+
+    fun onCarSurfaceAvailable(width: Int, height: Int, dpi: Int) {
+        _carDisplayInfo.value = CarDisplayInfo(
+            surfaceWidth = width,
+            surfaceHeight = height,
+            dpi = dpi,
+            isSurfaceActive = true
+        )
+        sessionLogger.logEvent("AA_DISP", "surface=${width}x${height} @${dpi}dpi (reset visible/stable)")
+    }
+
+    fun onCarVisibleAreaChanged(left: Int, top: Int, right: Int, bottom: Int) {
+        _carDisplayInfo.update {
+            it.copy(
+                visibleLeft = left,
+                visibleTop = top,
+                visibleRight = right,
+                visibleBottom = bottom,
+                hasVisibleArea = true
+            )
+        }
+        val w = (right - left).coerceAtLeast(0)
+        val h = (bottom - top).coerceAtLeast(0)
+        sessionLogger.logEvent("AA_DISP", "visible=${w}x${h} [$left,$top-$right,$bottom]")
+    }
+
+    fun onCarStableAreaChanged(left: Int, top: Int, right: Int, bottom: Int) {
+        _carDisplayInfo.update {
+            it.copy(
+                stableLeft = left,
+                stableTop = top,
+                stableRight = right,
+                stableBottom = bottom,
+                hasStableArea = true
+            )
+        }
+        val w = (right - left).coerceAtLeast(0)
+        val h = (bottom - top).coerceAtLeast(0)
+        sessionLogger.logEvent("AA_DISP", "stable=${w}x${h} [$left,$top-$right,$bottom]")
+    }
+
+    fun onCarSurfaceDestroyed() {
+        _carDisplayInfo.update { it.copy(isSurfaceActive = false) }
+        sessionLogger.logEvent("AA_DISP", "surface destroyed")
     }
 
     /**
@@ -114,12 +189,13 @@ class TelemetryRepository(
 
     /**
      * Called when the USB Android Auto session ends or MiatAA is closed on the car screen.
-     * Cleanly shuts down BLE polling if the phone app is not currently open in foreground.
+     * Cleanly shuts down BLE polling if the phone app is not currently open in foreground
+     * and fires the disconnect reminder if a real session was active.
      */
     fun onCarSessionStopped() {
         isCarSurfaceVisible = false
         if (!isPhoneForeground && !_telemetry.value.isSimulationMode) {
-            bleManager.disconnect()
+            bleManager.disconnect(notifyUser = true, reason = "car_session_end")
             TelemetryForegroundService.stop(context)
         }
     }
@@ -142,9 +218,9 @@ class TelemetryRepository(
     }
 
     fun disconnect() {
-        bleManager.disconnect()
+        bleManager.disconnect(notifyUser = true, reason = "manual")
         if (!_telemetry.value.isSimulationMode) {
-            _telemetry.update { it.copy(hz = 0f) }
+            _telemetry.update { it.copy(hz = 0f, pausedUntilMs = emptyMap()) }
         }
     }
 
@@ -155,10 +231,30 @@ class TelemetryRepository(
 
     fun clearPidBackoff() {
         bleManager.clearBackoff()
+        _telemetry.update { current ->
+            val cleanedStatuses = current.pidStatuses.filterValues {
+                it != PidStatus.PAUSED && it != PidStatus.UNSUPPORTED
+            }
+            current.copy(pidStatuses = cleanedStatuses, pausedUntilMs = emptyMap())
+        }
     }
 
     fun resetPeaks() {
         _telemetry.update { it.copy(peaks = emptyMap()) }
+    }
+
+    fun refreshSessionLogs() {
+        sessionLogger.refreshList()
+    }
+
+    fun getSessionLogText(fileName: String): String =
+        sessionLogger.readLogText(fileName)
+
+    fun createShareLogIntent(fileName: String): Intent? =
+        sessionLogger.createShareIntent(fileName)
+
+    fun clearSessionLogs() {
+        sessionLogger.clearAll()
     }
 
     fun sendTestDisconnectNotification(): Boolean =
@@ -169,7 +265,7 @@ class TelemetryRepository(
      * Respects visibility & adaptive refresh cadence so even demo mode keeps the phone cool.
      */
     fun startSimulation() {
-        bleManager.disconnect()
+        bleManager.disconnect(notifyUser = false, reason = "simulation_start")
         stopSimulation()
         _telemetry.value = TelemetrySnapshot(isSimulationMode = true)
         windowStartMs = System.currentTimeMillis()
@@ -271,14 +367,18 @@ class TelemetryRepository(
         }
     }
 
-    private fun recordSample(pid: ObdPid, value: Float, isSimulation: Boolean) {
-        val now = System.currentTimeMillis()
+    private fun recordSample(
+        pid: ObdPid,
+        value: Float,
+        isSimulation: Boolean,
+        sampleTimeMs: Long = System.currentTimeMillis()
+    ) {
         samplesInWindow++
-        val elapsed = (now - windowStartMs).coerceAtLeast(1L)
+        val elapsed = (sampleTimeMs - windowStartMs).coerceAtLeast(1L)
         val hz = if (elapsed >= 1000L) {
             val rate = samplesInWindow * 1000f / elapsed
             samplesInWindow = 0
-            windowStartMs = now
+            windowStartMs = sampleTimeMs
             rate
         } else {
             _telemetry.value.hz
@@ -286,6 +386,7 @@ class TelemetryRepository(
 
         _telemetry.update { current ->
             val newValues = current.values.toMutableMap().apply { put(pid, value) }
+            val newUpdated = current.lastUpdatedMs.toMutableMap().apply { put(pid, sampleTimeMs) }
             val newPeaks = current.peaks.toMutableMap().apply {
                 val prev = this[pid]
                 if (prev == null || value > prev) put(pid, value)
@@ -300,9 +401,10 @@ class TelemetryRepository(
                 values = newValues,
                 peaks = newPeaks,
                 history = newHistory,
+                lastUpdatedMs = newUpdated,
                 isSimulationMode = isSimulation,
                 hz = hz,
-                timestampMs = now
+                timestampMs = sampleTimeMs
             )
         }
     }
@@ -322,11 +424,13 @@ class TelemetryRepository(
 
         _telemetry.update { current ->
             val newValues = current.values.toMutableMap()
+            val newUpdated = current.lastUpdatedMs.toMutableMap()
             val newPeaks = current.peaks.toMutableMap()
             val newHistory = current.history.toMutableMap()
 
             batch.forEach { (pid, value) ->
                 newValues[pid] = value
+                newUpdated[pid] = now
                 val prevPeak = newPeaks[pid]
                 if (prevPeak == null || value > prevPeak) newPeaks[pid] = value
                 val list = (newHistory[pid] ?: emptyList()).toMutableList()
@@ -338,6 +442,7 @@ class TelemetryRepository(
                 values = newValues,
                 peaks = newPeaks,
                 history = newHistory,
+                lastUpdatedMs = newUpdated,
                 isSimulationMode = isSimulation,
                 hz = hz,
                 timestampMs = now

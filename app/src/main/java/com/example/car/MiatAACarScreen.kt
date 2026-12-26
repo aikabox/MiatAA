@@ -100,6 +100,12 @@ class MiatAACarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
         surface = surfaceContainer.surface
         surfaceWidth = surfaceContainer.width
         surfaceHeight = surfaceContainer.height
+        visibleArea = null
+        telemetryRepo.onCarSurfaceAvailable(
+            width = surfaceContainer.width,
+            height = surfaceContainer.height,
+            dpi = surfaceContainer.dpi
+        )
         telemetryRepo.onCarSessionStarted()
         startEventDrivenRenderer()
     }
@@ -107,20 +113,35 @@ class MiatAACarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
     override fun onVisibleAreaChanged(visibleArea: Rect) {
         if (!visibleArea.isEmpty) {
             this.visibleArea = visibleArea
+            telemetryRepo.onCarVisibleAreaChanged(
+                left = visibleArea.left,
+                top = visibleArea.top,
+                right = visibleArea.right,
+                bottom = visibleArea.bottom
+            )
             drawOnce()
         }
     }
 
     override fun onStableAreaChanged(stableArea: Rect) {
-        if (visibleArea == null && !stableArea.isEmpty) {
-            this.visibleArea = stableArea
-            drawOnce()
+        if (!stableArea.isEmpty) {
+            telemetryRepo.onCarStableAreaChanged(
+                left = stableArea.left,
+                top = stableArea.top,
+                right = stableArea.right,
+                bottom = stableArea.bottom
+            )
+            if (visibleArea == null) {
+                this.visibleArea = stableArea
+                drawOnce()
+            }
         }
     }
 
     override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
         stopRenderer()
         surface = null
+        telemetryRepo.onCarSurfaceDestroyed()
         telemetryRepo.setCarSurfaceVisible(false)
     }
 

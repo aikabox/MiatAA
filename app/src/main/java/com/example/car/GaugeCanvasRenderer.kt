@@ -222,12 +222,15 @@ class GaugeCanvasRenderer(context: Context? = null) {
         val botWheelTextY = carRect.bottom + (bottom - carRect.bottom) * 0.52f
 
         // 1. Optional Mid-Left sensor — in front of the nose (no '>' chevron)
+        val nowMs = System.currentTimeMillis()
         val leftCx = left + leftReserveW * 0.44f
         val leftMaxTextW = (leftReserveW * 0.88f).coerceAtLeast(60f)
         if (config.showIntakeTemp) {
             val pid = config.topViewLeftMidPid
             val raw = snapshot.values[pid]
-            val color = config.themeFor(pid).resolveColor(raw, colorMuted)
+            val stale = snapshot.isPidStale(pid, config, nowMs)
+            val baseColor = config.themeFor(pid).resolveColor(raw, colorMuted)
+            val color = if (stale && raw != null) withAlpha(baseColor, 115) else baseColor
             val str = formatCompactTopViewValue(pid, raw, config.unitSystem)
 
             textPaint.typeface = monoTypeface
@@ -236,6 +239,10 @@ class GaugeCanvasRenderer(context: Context? = null) {
             textPaint.color = color
             val baselineY = midY + textPaint.textSize * 0.34f
             canvas.drawText(str, leftCx, baselineY, textPaint)
+            if (stale && raw != null) {
+                fillPaint.color = colorWarn
+                canvas.drawCircle(leftCx + textPaint.measureText(str) * 0.5f + 7f, midY - textPaint.textSize * 0.25f, 4f, fillPaint)
+            }
 
             val halfW = maxOf(textPaint.measureText(str) * 0.5f + 16f, leftReserveW * 0.48f)
             val halfH = maxOf(textPaint.textSize * 0.7f + 12f, 36f)
@@ -246,13 +253,19 @@ class GaugeCanvasRenderer(context: Context? = null) {
         if (config.showBatteryVoltage) {
             val pid = config.topViewLeftBottomPid
             val raw = snapshot.values[pid]
-            val color = config.themeFor(pid).resolveColor(raw, colorMuted)
+            val stale = snapshot.isPidStale(pid, config, nowMs)
+            val baseColor = config.themeFor(pid).resolveColor(raw, colorMuted)
+            val color = if (stale && raw != null) withAlpha(baseColor, 115) else baseColor
             val str = formatCompactTopViewValue(pid, raw, config.unitSystem)
             textPaint.typeface = monoTypeface
             val baseSize = (ch * 0.095f).coerceIn(20f, 38f)
             textPaint.textSize = fitTextSize(str, baseSize, leftMaxTextW, 16f)
             textPaint.color = color
             canvas.drawText(str, leftCx, botWheelTextY + textPaint.textSize * 0.34f, textPaint)
+            if (stale && raw != null) {
+                fillPaint.color = colorWarn
+                canvas.drawCircle(leftCx + textPaint.measureText(str) * 0.5f + 6f, botWheelTextY - textPaint.textSize * 0.2f, 3.5f, fillPaint)
+            }
 
             val halfW = maxOf(textPaint.measureText(str) * 0.5f + 14f, leftReserveW * 0.48f)
             val halfH = maxOf(textPaint.textSize * 0.85f + 10f, 32f)
@@ -263,7 +276,9 @@ class GaugeCanvasRenderer(context: Context? = null) {
         if (config.showHoodSensor) {
             val hoodPid = config.topViewHoodPid
             val hoodRaw = snapshot.values[hoodPid]
-            val hoodColor = config.themeFor(hoodPid).resolveColor(hoodRaw, colorMuted)
+            val hoodStale = snapshot.isPidStale(hoodPid, config, nowMs)
+            val baseHoodColor = config.themeFor(hoodPid).resolveColor(hoodRaw, colorMuted)
+            val hoodColor = if (hoodStale && hoodRaw != null) withAlpha(baseHoodColor, 115) else baseHoodColor
             val hoodStr = formatCompactTopViewValue(hoodPid, hoodRaw, config.unitSystem)
 
             val pillW = (carW * 0.255f).coerceIn(82f, 170f)
@@ -271,7 +286,7 @@ class GaugeCanvasRenderer(context: Context? = null) {
             rectF.set(hoodCx - pillW * 0.5f, midY - pillH * 0.5f, hoodCx + pillW * 0.5f, midY + pillH * 0.5f)
             fillPaint.color = 0xCC06090E.toInt()
             canvas.drawRoundRect(rectF, pillH * 0.30f, pillH * 0.30f, fillPaint)
-            strokePaint.color = hoodColor
+            strokePaint.color = if (hoodStale && hoodRaw != null) withAlpha(colorWarn, 170) else hoodColor
             strokePaint.strokeWidth = 3f
             canvas.drawRoundRect(rectF, pillH * 0.30f, pillH * 0.30f, strokePaint)
 
@@ -280,6 +295,10 @@ class GaugeCanvasRenderer(context: Context? = null) {
             textPaint.textSize = fitTextSize(hoodStr, baseSize, pillW * 0.84f, 18f)
             textPaint.color = hoodColor
             canvas.drawText(hoodStr, hoodCx, midY + textPaint.textSize * 0.34f, textPaint)
+            if (hoodStale && hoodRaw != null) {
+                fillPaint.color = colorWarn
+                canvas.drawCircle(rectF.right - 12f, rectF.top + 12f, 4f, fillPaint)
+            }
 
             outHitBoxes?.add(
                 SensorHitBox(
@@ -334,28 +353,39 @@ class GaugeCanvasRenderer(context: Context? = null) {
     ) {
         val metrics = config.wheelMetrics.ifEmpty { WheelMetric.DEFAULT_SET }
         val items = mutableListOf<Triple<String, Int, Float>>()
+        val nowMs = System.currentTimeMillis()
+        var anyStale = false
 
         if (WheelMetric.PRESSURE in metrics) {
             val raw = snapshot.values[pressurePid]
+            val stale = snapshot.isPidStale(pressurePid, config, nowMs)
+            if (stale && raw != null) anyStale = true
             val str = pressurePid.formatValue(raw, config.unitSystem)
-            val col = config.themeFor(pressurePid).resolveColor(raw, colorMuted)
+            val baseCol = config.themeFor(pressurePid).resolveColor(raw, colorMuted)
+            val col = if (stale && raw != null) withAlpha(baseCol, 110) else baseCol
             items.add(Triple(str, col, 1.0f))
         }
         if (WheelMetric.TEMPERATURE in metrics) {
             val raw = snapshot.values[tempPid]
+            val stale = snapshot.isPidStale(tempPid, config, nowMs)
+            if (stale && raw != null) anyStale = true
             val str = if (raw != null) "${tempPid.formatValue(raw, config.unitSystem)}°" else "--°"
-            val col = config.themeFor(tempPid).resolveColor(raw, colorMuted)
+            val baseCol = config.themeFor(tempPid).resolveColor(raw, colorMuted)
+            val col = if (stale && raw != null) withAlpha(baseCol, 110) else baseCol
             items.add(Triple(str, col, if (metrics.size == 1) 1.0f else 0.78f))
         }
         if (WheelMetric.SPEED in metrics) {
             val raw = snapshot.values[speedPid]
+            val stale = snapshot.isPidStale(speedPid, config, nowMs)
+            if (stale && raw != null) anyStale = true
             val unitSuffix = if (config.unitSystem == UnitSystem.IMPERIAL) "mph" else "km/h"
             val str = if (metrics.size == 1) {
                 "${speedPid.formatValue(raw, config.unitSystem)} $unitSuffix"
             } else {
                 speedPid.formatValue(raw, config.unitSystem)
             }
-            val col = config.themeFor(speedPid).resolveColor(raw, colorMuted)
+            val baseCol = config.themeFor(speedPid).resolveColor(raw, colorMuted)
+            val col = if (stale && raw != null) withAlpha(baseCol, 110) else baseCol
             items.add(Triple(str, col, if (metrics.size == 1) 0.92f else 0.78f))
         }
 
@@ -375,12 +405,18 @@ class GaugeCanvasRenderer(context: Context? = null) {
 
             drawHorizontalMetricRow(canvas, cx, cy - rowGap * 0.55f, topSize, colGap, items.take(2))
             val spdRaw = snapshot.values[speedPid]
+            val spdStale = snapshot.isPidStale(speedPid, config, nowMs)
             val unitSuffix = if (config.unitSystem == UnitSystem.IMPERIAL) "mph" else "km/h"
             val spdText = "${speedPid.formatValue(spdRaw, config.unitSystem)} $unitSuffix"
+            val baseSpdCol = config.themeFor(speedPid).resolveColor(spdRaw, colorMuted)
             textPaint.typeface = monoTypeface
             textPaint.textSize = botSize
-            textPaint.color = config.themeFor(speedPid).resolveColor(spdRaw, colorMuted)
+            textPaint.color = if (spdStale && spdRaw != null) withAlpha(baseSpdCol, 110) else baseSpdCol
             canvas.drawText(spdText, cx, cy + rowGap * 0.85f, textPaint)
+        }
+        if (anyStale) {
+            fillPaint.color = colorWarn
+            canvas.drawCircle(cx + (containerH * 0.14f).coerceAtLeast(38f), cy - (containerH * 0.045f).coerceAtLeast(10f), 3.5f, fillPaint)
         }
     }
 
@@ -498,15 +534,22 @@ class GaugeCanvasRenderer(context: Context? = null) {
         val pid = slot.pid
         val theme = config.themeFor(pid)
         val raw = snapshot.values[pid]
+        val nowMs = System.currentTimeMillis()
+        val isPaused = snapshot.isPidPaused(pid, nowMs)
+        val isStale = snapshot.isPidStale(pid, config, nowMs)
         val frac = theme.progressFraction(raw)
         val accent = theme.resolveColor(raw, colorMuted)
-        val isDanger = theme.isDanger(raw)
+        val isDanger = !isStale && theme.isDanger(raw)
 
         val radius = (min(w, h) * 0.12f).coerceIn(10f, 22f)
         rectF.set(x, y, x + w, y + h)
         fillPaint.color = colorSurface
         canvas.drawRoundRect(rectF, radius, radius, fillPaint)
-        strokePaint.color = if (isDanger) accent else colorDivider
+        strokePaint.color = when {
+            isDanger -> accent
+            isPaused -> withAlpha(colorWarn, 140)
+            else -> colorDivider
+        }
         strokePaint.strokeWidth = if (isDanger) 3.5f else 2f
         canvas.drawRoundRect(rectF, radius, radius, strokePaint)
 
@@ -515,16 +558,21 @@ class GaugeCanvasRenderer(context: Context? = null) {
         leftTextPaint.typeface = displayTypeface
         leftTextPaint.textSize = headerSize
         leftTextPaint.color = 0xFF9FB0C4.toInt()
-        canvas.drawText(pid.shortLabel, x + padX, y + h * 0.23f, leftTextPaint)
+        val label = if (isPaused) "${pid.shortLabel} · PAUSA" else if (isStale && raw != null) "${pid.shortLabel} · OLD" else pid.shortLabel
+        canvas.drawText(label, x + padX, y + h * 0.23f, leftTextPaint)
 
         rightTextPaint.typeface = displayTypeface
         rightTextPaint.textSize = headerSize
-        rightTextPaint.color = accent
+        rightTextPaint.color = if (isStale) colorWarn else accent
         canvas.drawText(pid.unitFor(config.unitSystem), x + w - padX, y + h * 0.23f, rightTextPaint)
 
         textPaint.typeface = monoTypeface
         textPaint.textSize = min(h * 0.44f, w * 0.27f).coerceIn(24f, 118f)
-        textPaint.color = if (raw != null) Color.WHITE else colorMuted
+        textPaint.color = when {
+            raw == null -> colorMuted
+            isStale -> withAlpha(Color.WHITE, 125)
+            else -> Color.WHITE
+        }
         canvas.drawText(pid.formatValue(raw, config.unitSystem), x + w * 0.5f, y + h * 0.67f, textPaint)
 
         val barTop = y + h * 0.82f
@@ -535,7 +583,7 @@ class GaugeCanvasRenderer(context: Context? = null) {
         canvas.drawRoundRect(rectF, barH * 0.5f, barH * 0.5f, fillPaint)
         if (frac > 0.01f) {
             rectF.set(x + padX, barTop, x + padX + barW * frac, barTop + barH)
-            fillPaint.color = accent
+            fillPaint.color = if (isStale) withAlpha(accent, 110) else accent
             canvas.drawRoundRect(rectF, barH * 0.5f, barH * 0.5f, fillPaint)
         }
     }
@@ -629,14 +677,17 @@ class GaugeCanvasRenderer(context: Context? = null) {
         val gap = if (graphPids.size >= 4) 8f else 10f
         val cardH = (plotH - gap * (graphPids.size - 1)) / graphPids.size.coerceAtLeast(1)
         val lx = plotRight + 14f
+        val nowMs = System.currentTimeMillis()
         graphPids.forEachIndexed { idx, pid ->
             val cyTop = top + idx * (cardH + gap)
             val theme = config.themeFor(pid)
             val c = theme.graphColorArgb
+            val raw = snapshot.values[pid]
+            val stale = snapshot.isPidStale(pid, config, nowMs)
             rectF.set(lx, cyTop, right, cyTop + cardH)
             fillPaint.color = colorSurface
             canvas.drawRoundRect(rectF, 12f, 12f, fillPaint)
-            fillPaint.color = c
+            fillPaint.color = if (stale) withAlpha(c, 120) else c
             canvas.drawRoundRect(lx + 6f, cyTop + 8f, lx + 12f, cyTop + cardH - 8f, 3f, 3f, fillPaint)
 
             // Mini sample line matching the trace's native DashPathEffect / thickness
@@ -655,11 +706,15 @@ class GaugeCanvasRenderer(context: Context? = null) {
             leftTextPaint.textSize = (cardH * 0.23f).coerceIn(11f, 18f)
             leftTextPaint.color = c
             canvas.drawText(pid.shortLabel, lx + 20f, cyTop + cardH * 0.34f, leftTextPaint)
+            if (stale) {
+                fillPaint.color = colorWarn
+                canvas.drawCircle(right - 12f, cyTop + cardH * 0.72f, 4f, fillPaint)
+            }
 
             leftTextPaint.typeface = monoTypeface
             leftTextPaint.textSize = (cardH * 0.42f).coerceIn(18f, 36f)
-            leftTextPaint.color = Color.WHITE
-            canvas.drawText(pid.formatValue(snapshot.values[pid], config.unitSystem), lx + 20f, cyTop + cardH * 0.80f, leftTextPaint)
+            leftTextPaint.color = if (stale && raw != null) withAlpha(Color.WHITE, 125) else Color.WHITE
+            canvas.drawText(pid.formatValue(raw, config.unitSystem), lx + 20f, cyTop + cardH * 0.80f, leftTextPaint)
 
             // Only the value legend card is tappable — NOT the graph lines or plot area
             outHitBoxes?.add(SensorHitBox(RectF(lx, cyTop, right, cyTop + cardH), SensorHitTarget.GraphValue(idx)))

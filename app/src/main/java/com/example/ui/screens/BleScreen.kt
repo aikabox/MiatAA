@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +63,9 @@ fun BleScreen(
     onSetPidPollingClass: (ObdPid, PollingClass) -> Unit,
     onResetPidPollingOverrides: () -> Unit,
     onSetOilTempUseGenericPid: (Boolean) -> Unit,
+    onReadSessionLog: (String) -> String,
+    onCreateShareLogIntent: (String) -> Intent?,
+    onClearSessionLogs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cfg = state.config
@@ -250,11 +254,86 @@ fun BleScreen(
                         Text("HDR: ${state.gattDebug.activeHeader}", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
                         Text("LAT: ${state.gattDebug.avgLatencyMs}ms", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                         Text(
-                            if (state.gattDebug.isPollingIdle) "IDLE" else "RX: ${state.gattDebug.notifyUuid}",
+                            if (state.gattDebug.pausedCount > 0) "PAUSA: ${state.gattDebug.pausedCount}"
+                            else if (state.gattDebug.isPollingIdle) "IDLE"
+                            else "RX: ${state.gattDebug.notifyUuid}",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            color = EmeraldLive
+                            color = if (state.gattDebug.pausedCount > 0) CrimsonDanger else EmeraldLive
                         )
+                    }
+                    // Android Auto surface / visible area diagnostics
+                    val disp = state.carDisplayInfo
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .testTag("ble_aa_display_diagnostics")
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "DISPLAY AA (${if (disp.isSurfaceActive) "ATTIVO" else "ULTIMO"})",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (!disp.hasSurface) {
+                                Text(
+                                    text = "In attesa di collegamento Android Auto… (preview 800×480, vis 800×420)",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                val visText = if (disp.hasVisibleArea) {
+                                    "${disp.visibleWidth}×${disp.visibleHeight}  [${disp.visibleLeft},${disp.visibleTop}→${disp.visibleRight},${disp.visibleBottom}]"
+                                } else {
+                                    "—"
+                                }
+                                val stbText = if (disp.hasStableArea) {
+                                    "${disp.stableWidth}×${disp.stableHeight}  [${disp.stableLeft},${disp.stableTop}→${disp.stableRight},${disp.stableBottom}]"
+                                } else {
+                                    "—"
+                                }
+                                val ratioText = if (disp.hasVisibleArea && disp.visibleHeight > 0) {
+                                    val r = disp.visibleWidth.toFloat() / disp.visibleHeight.toFloat()
+                                    String.format(java.util.Locale.US, "ratio %.2f (preview 1.90)", r)
+                                } else if (disp.surfaceHeight > 0) {
+                                    val r = disp.surfaceWidth.toFloat() / disp.surfaceHeight.toFloat()
+                                    String.format(java.util.Locale.US, "ratio %.2f (preview 1.67)", r)
+                                } else {
+                                    ""
+                                }
+                                Text(
+                                    text = "Surface: ${disp.surfaceWidth}×${disp.surfaceHeight} @ ${disp.dpi} dpi",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Visible: $visText",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 11.sp,
+                                    color = EmeraldLive
+                                )
+                                Text(
+                                    text = "Stable:  $stbText",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (ratioText.isNotEmpty()) {
+                                    Text(
+                                        text = ratioText,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                        }
                     }
                     Box(
                         modifier = Modifier
@@ -272,7 +351,7 @@ fun BleScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             } else {
-                                state.gattDebug.recentLogs.take(8).forEach { line ->
+                                state.gattDebug.recentLogs.take(10).forEach { line ->
                                     Text(
                                         text = line,
                                         fontFamily = JetBrainsMonoFontFamily,
@@ -287,6 +366,17 @@ fun BleScreen(
                     }
                 }
             }
+        }
+
+        // Automatically saved session debug logs (copy / export / view)
+        item {
+            SessionLogsCard(
+                logs = state.sessionLogs,
+                onReadLog = onReadSessionLog,
+                onCreateShareIntent = onCreateShareLogIntent,
+                onClearLogs = onClearSessionLogs,
+                modifier = Modifier.widthIn(max = 720.dp)
+            )
         }
 
         item { Spacer(Modifier.height(12.dp)) }
