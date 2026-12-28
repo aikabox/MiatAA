@@ -93,6 +93,7 @@ internal fun ColorSwatchPickerRow(
 internal fun SensorThemeEditorDialog(
     initialTheme: SensorTheme,
     units: UnitSystem,
+    initialApplyToAllWheels: Boolean,
     onDismiss: () -> Unit,
     onSave: (SensorTheme, Boolean) -> Unit,
     onReset: (Boolean) -> Unit
@@ -111,7 +112,7 @@ internal fun SensorThemeEditorDialog(
     var normalColor by remember { mutableIntStateOf(initialTheme.normalColorArgb) }
     var highColor by remember { mutableIntStateOf(initialTheme.highColorArgb) }
     var graphColor by remember { mutableIntStateOf(initialTheme.graphColorArgb) }
-    var applyToAllWheels by remember { mutableStateOf(hasWheelPeers) }
+    var applyToAllWheels by remember(pid, initialApplyToAllWheels) { mutableStateOf(hasWheelPeers && initialApplyToAllWheels) }
 
     val unit = pid.unitFor(units)
 

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.nexlinkgauge.qvrtxp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 6
-    versionName = "1.2.3"
+    versionCode = 13
+    versionName = "1.2.9"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

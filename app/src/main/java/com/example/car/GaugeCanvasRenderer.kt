@@ -117,7 +117,8 @@ class GaugeCanvasRenderer(context: Context? = null) {
         canvas.drawColor(colorBg)
 
         val left = (visibleArea?.left ?: 0).coerceIn(0, width)
-        val top = (visibleArea?.top ?: 0).coerceIn(0, height)
+        val rawTop = (visibleArea?.top ?: 0).coerceIn(0, height)
+        val top = if (config.expandIntoTopArea && rawTop > 12) 12 else rawTop
         val right = (visibleArea?.right ?: width).coerceIn(left + 1, width)
         val bottom = (visibleArea?.bottom ?: height).coerceIn(top + 1, height)
 
@@ -180,18 +181,18 @@ class GaugeCanvasRenderer(context: Context? = null) {
 
         drawMinimalStatusMarker(canvas, right, top, snapshot, connectionState)
 
-        val hasLeftColumn = config.showIntakeTemp || config.showBatteryVoltage
+        val hasRightColumn = config.showIntakeTemp || config.showBatteryVoltage
         val hasThreeMetrics = config.wheelMetrics.size >= 3
         val tpmsBandH = if (hasThreeMetrics) {
             (ch * 0.24f).coerceIn(70f, 124f)
         } else {
             (ch * 0.195f).coerceIn(54f, 102f)
         }
-        val leftReserveW = if (hasLeftColumn) (cw * 0.205f).coerceIn(104f, 178f) else cw * 0.03f
-        val rightMarginW = cw * 0.03f
+        val rightReserveW = if (hasRightColumn) (cw * 0.205f).coerceIn(104f, 178f) else cw * 0.03f
+        val leftMarginW = cw * 0.03f
 
         val maxCarH = (ch - tpmsBandH * 2f).coerceAtLeast(100f)
-        val maxCarW = (cw - leftReserveW - rightMarginW).coerceAtLeast(180f)
+        val maxCarW = (cw - rightReserveW - leftMarginW).coerceAtLeast(180f)
 
         val bmp = mx5RealBitmap
         val aspect = if (bmp != null && bmp.height > 0) bmp.width.toFloat() / bmp.height.toFloat() else (652f / 310f)
@@ -205,26 +206,30 @@ class GaugeCanvasRenderer(context: Context? = null) {
             carH = carW / aspect
         }
 
-        val carRegionLeft = left + leftReserveW
-        val carRegionCenterX = carRegionLeft + (right - rightMarginW - carRegionLeft) * 0.50f
+        val carRegionLeft = left + leftMarginW
+        val carRegionRight = right - rightReserveW
+        val carRegionCenterX = carRegionLeft + (carRegionRight - carRegionLeft) * 0.50f
         carRect.set(carRegionCenterX - carW * 0.5f, midY - carH * 0.5f, carRegionCenterX + carW * 0.5f, midY + carH * 0.5f)
 
         if (bmp != null && !bmp.isRecycled) {
+            canvas.save()
+            canvas.rotate(180f, carRect.centerX(), carRect.centerY())
             canvas.drawBitmap(bmp, null, carRect, bitmapPaint)
+            canvas.restore()
         }
 
-        // Exact normalized coordinates measured on trimmed 652x310 MX-5 ND cutout
-        val frontWheelX = carRect.left + carW * 0.21f
-        val rearWheelX = carRect.left + carW * 0.80f
-        val hoodCx = carRect.left + carW * 0.195f
+        // Exact normalized coordinates measured on trimmed 652x310 MX-5 ND cutout rotated 180° (nose pointing right)
+        val frontWheelX = carRect.left + carW * 0.79f
+        val rearWheelX = carRect.left + carW * 0.20f
+        val hoodCx = carRect.left + carW * 0.805f
 
         val topWheelTextY = top + (carRect.top - top) * 0.48f
         val botWheelTextY = carRect.bottom + (bottom - carRect.bottom) * 0.52f
 
-        // 1. Optional Mid-Left sensor — in front of the nose (no '>' chevron)
+        // 1. Optional Mid-Right sensor — in front of the nose (keeps top-right AA arrow area clear)
         val nowMs = System.currentTimeMillis()
-        val leftCx = left + leftReserveW * 0.44f
-        val leftMaxTextW = (leftReserveW * 0.94f).coerceAtLeast(64f)
+        val rightCx = right - rightReserveW * 0.48f
+        val rightMaxTextW = (rightReserveW * 0.94f).coerceAtLeast(64f)
         if (config.showIntakeTemp) {
             val pid = config.topViewLeftMidPid
             val raw = snapshot.values[pid]
@@ -238,9 +243,9 @@ class GaugeCanvasRenderer(context: Context? = null) {
                 canvas = canvas,
                 pid = pid,
                 valueStr = str,
-                cx = leftCx,
+                cx = rightCx,
                 cy = midY,
-                maxWidth = leftMaxTextW,
+                maxWidth = rightMaxTextW,
                 preferredTextSize = baseSize,
                 minTextSize = 18f,
                 color = color,
@@ -248,15 +253,15 @@ class GaugeCanvasRenderer(context: Context? = null) {
             )
             if (stale && raw != null) {
                 fillPaint.color = colorWarn
-                canvas.drawCircle(drawn.right + 7f, midY - drawn.height() * 0.25f, 4f, fillPaint)
+                canvas.drawCircle((drawn.right + 7f).coerceAtMost(right - 5f), midY - drawn.height() * 0.25f, 4f, fillPaint)
             }
 
-            val halfW = maxOf(drawn.width() * 0.5f + 16f, leftReserveW * 0.48f)
+            val halfW = maxOf(drawn.width() * 0.5f + 16f, rightReserveW * 0.48f)
             val halfH = maxOf(drawn.height() * 0.7f + 12f, 36f)
-            outHitBoxes?.add(SensorHitBox(RectF(leftCx - halfW, midY - halfH, leftCx + halfW, midY + halfH), SensorHitTarget.IntakeTemp))
+            outHitBoxes?.add(SensorHitBox(RectF(rightCx - halfW, midY - halfH, rightCx + halfW, midY + halfH), SensorHitTarget.IntakeTemp))
         }
 
-        // 2. Optional Bottom-Left sensor — aligned with Front-Left wheel
+        // 2. Optional Bottom-Right sensor — aligned with Front-Right wheel
         if (config.showBatteryVoltage) {
             val pid = config.topViewLeftBottomPid
             val raw = snapshot.values[pid]
@@ -270,9 +275,9 @@ class GaugeCanvasRenderer(context: Context? = null) {
                 canvas = canvas,
                 pid = pid,
                 valueStr = str,
-                cx = leftCx,
+                cx = rightCx,
                 cy = botWheelTextY,
-                maxWidth = leftMaxTextW,
+                maxWidth = rightMaxTextW,
                 preferredTextSize = baseSize,
                 minTextSize = 16f,
                 color = color,
@@ -280,12 +285,12 @@ class GaugeCanvasRenderer(context: Context? = null) {
             )
             if (stale && raw != null) {
                 fillPaint.color = colorWarn
-                canvas.drawCircle(drawn.right + 6f, botWheelTextY - drawn.height() * 0.2f, 3.5f, fillPaint)
+                canvas.drawCircle((drawn.right + 6f).coerceAtMost(right - 5f), botWheelTextY - drawn.height() * 0.2f, 3.5f, fillPaint)
             }
 
-            val halfW = maxOf(drawn.width() * 0.5f + 14f, leftReserveW * 0.48f)
+            val halfW = maxOf(drawn.width() * 0.5f + 14f, rightReserveW * 0.48f)
             val halfH = maxOf(drawn.height() * 0.85f + 10f, 32f)
-            outHitBoxes?.add(SensorHitBox(RectF(leftCx - halfW, botWheelTextY - halfH, leftCx + halfW, botWheelTextY + halfH), SensorHitTarget.BatteryVoltage))
+            outHitBoxes?.add(SensorHitBox(RectF(rightCx - halfW, botWheelTextY - halfH, rightCx + halfW, botWheelTextY + halfH), SensorHitTarget.BatteryVoltage))
         }
 
         // 3. Optional Hood Sensor — drawn directly on the car image (no pill), +10% wider centered bounds
@@ -326,36 +331,36 @@ class GaugeCanvasRenderer(context: Context? = null) {
             )
         }
 
-        // 4. Four Wheel Values — clean typography without fender status bars
+        // 4. Four Wheel Values — nose points right so left side (FL/RL) is on top, right side (FR/RR) on bottom
         val wheelBoxHalfW = (carW * 0.22f).coerceIn(68f, 130f)
         val wheelBoxHalfH = (tpmsBandH * 0.55f).coerceIn(30f, 68f)
         drawWheelMetricsBlock(
             canvas, frontWheelX, topWheelTextY, ch,
-            ObdPid.TPMS_FR_P, ObdPid.TPMS_FR_T, ObdPid.WHEEL_SPD_FR,
-            config, snapshot
-        )
-        outHitBoxes?.add(SensorHitBox(RectF(frontWheelX - wheelBoxHalfW, topWheelTextY - wheelBoxHalfH, frontWheelX + wheelBoxHalfW, topWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("FR")))
-
-        drawWheelMetricsBlock(
-            canvas, frontWheelX, botWheelTextY, ch,
             ObdPid.TPMS_FL_P, ObdPid.TPMS_FL_T, ObdPid.WHEEL_SPD_FL,
             config, snapshot
         )
-        outHitBoxes?.add(SensorHitBox(RectF(frontWheelX - wheelBoxHalfW, botWheelTextY - wheelBoxHalfH, frontWheelX + wheelBoxHalfW, botWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("FL")))
+        outHitBoxes?.add(SensorHitBox(RectF(frontWheelX - wheelBoxHalfW, topWheelTextY - wheelBoxHalfH, frontWheelX + wheelBoxHalfW, topWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("FL")))
+
+        drawWheelMetricsBlock(
+            canvas, frontWheelX, botWheelTextY, ch,
+            ObdPid.TPMS_FR_P, ObdPid.TPMS_FR_T, ObdPid.WHEEL_SPD_FR,
+            config, snapshot
+        )
+        outHitBoxes?.add(SensorHitBox(RectF(frontWheelX - wheelBoxHalfW, botWheelTextY - wheelBoxHalfH, frontWheelX + wheelBoxHalfW, botWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("FR")))
 
         drawWheelMetricsBlock(
             canvas, rearWheelX, topWheelTextY, ch,
-            ObdPid.TPMS_RR_P, ObdPid.TPMS_RR_T, ObdPid.WHEEL_SPD_RR,
-            config, snapshot
-        )
-        outHitBoxes?.add(SensorHitBox(RectF(rearWheelX - wheelBoxHalfW, topWheelTextY - wheelBoxHalfH, rearWheelX + wheelBoxHalfW, topWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("RR")))
-
-        drawWheelMetricsBlock(
-            canvas, rearWheelX, botWheelTextY, ch,
             ObdPid.TPMS_RL_P, ObdPid.TPMS_RL_T, ObdPid.WHEEL_SPD_RL,
             config, snapshot
         )
-        outHitBoxes?.add(SensorHitBox(RectF(rearWheelX - wheelBoxHalfW, botWheelTextY - wheelBoxHalfH, rearWheelX + wheelBoxHalfW, botWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("RL")))
+        outHitBoxes?.add(SensorHitBox(RectF(rearWheelX - wheelBoxHalfW, topWheelTextY - wheelBoxHalfH, rearWheelX + wheelBoxHalfW, topWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("RL")))
+
+        drawWheelMetricsBlock(
+            canvas, rearWheelX, botWheelTextY, ch,
+            ObdPid.TPMS_RR_P, ObdPid.TPMS_RR_T, ObdPid.WHEEL_SPD_RR,
+            config, snapshot
+        )
+        outHitBoxes?.add(SensorHitBox(RectF(rearWheelX - wheelBoxHalfW, botWheelTextY - wheelBoxHalfH, rearWheelX + wheelBoxHalfW, botWheelTextY + wheelBoxHalfH), SensorHitTarget.Wheel("RR")))
     }
 
     private fun drawWheelMetricsBlock(
@@ -619,11 +624,14 @@ class GaugeCanvasRenderer(context: Context? = null) {
     ) {
         val totalW = right - left
         val legendW = (totalW * 0.255f).coerceIn(112f, 205f)
-        val plotRight = right - legendW - 14f
-        val plotW = (plotRight - left).coerceAtLeast(40f)
+        val legendLeft = left
+        val legendRight = left + legendW
+        val plotLeft = legendRight + 14f
+        val plotRight = right
+        val plotW = (plotRight - plotLeft).coerceAtLeast(40f)
         val plotH = (bottom - top).coerceAtLeast(40f)
 
-        rectF.set(left, top, plotRight, bottom)
+        rectF.set(plotLeft, top, plotRight, bottom)
         fillPaint.color = colorSurface
         canvas.drawRoundRect(rectF, 14f, 14f, fillPaint)
         strokePaint.color = colorDivider
@@ -634,7 +642,7 @@ class GaugeCanvasRenderer(context: Context? = null) {
         strokePaint.color = 0xFF1A2230.toInt()
         for (i in 1..3) {
             val y = top + plotH * (i / 4f)
-            canvas.drawLine(left + 10f, y, plotRight - 10f, y, strokePaint)
+            canvas.drawLine(plotLeft + 10f, y, plotRight - 10f, y, strokePaint)
         }
 
         val graphPids = config.activeGraphPids()
@@ -644,23 +652,88 @@ class GaugeCanvasRenderer(context: Context? = null) {
             textPaint.typeface = displayTypeface
             textPaint.textSize = (plotH * 0.08f).coerceIn(14f, 22f)
             textPaint.color = colorMuted
-            canvas.drawText("--", (left + plotRight) * 0.5f, (top + bottom) * 0.5f, textPaint)
+            canvas.drawText("--", (plotLeft + plotRight) * 0.5f, (top + bottom) * 0.5f, textPaint)
         } else {
             val inset = 12f
             val innerW = (plotW - inset * 2f).coerceAtLeast(10f)
             val innerH = (plotH - inset * 2f).coerceAtLeast(10f)
+
+            // Compute optional shared dynamic range per displayed unit (e.g., all 4 wheel speeds share one scale)
+            data class DynamicRange(
+                val minMetric: Float,
+                val maxMetric: Float,
+                val samplePid: ObdPid,
+                val labelColor: Int
+            )
+            val dynamicRangesByUnit: Map<String, DynamicRange> = if (config.graphDynamicScale) {
+                val activeWithSamples = graphPids.filter { (snapshot.history[it]?.size ?: 0) >= 2 }
+                val grouped = activeWithSamples.groupBy { it.unitFor(config.unitSystem) }
+                grouped.mapValues { (_, pidsInGroup) ->
+                    var dataMin = Float.POSITIVE_INFINITY
+                    var dataMax = Float.NEGATIVE_INFINITY
+                    var allNonNegative = true
+                    var minSpan = 0f
+                    pidsInGroup.forEach { pid ->
+                        val theme = config.themeFor(pid)
+                        if (theme.minMetric < 0f) allNonNegative = false
+                        minSpan = maxOf(minSpan, minimumDynamicSpanMetric(pid, theme.minMetric, theme.maxMetric))
+                        snapshot.history[pid]?.forEach { v ->
+                            if (v < dataMin) dataMin = v
+                            if (v > dataMax) dataMax = v
+                        }
+                    }
+                    if (!dataMin.isFinite() || !dataMax.isFinite()) {
+                        val fallbackPid = pidsInGroup.first()
+                        val fallbackTheme = config.themeFor(fallbackPid)
+                        DynamicRange(fallbackTheme.minMetric, fallbackTheme.maxMetric, fallbackPid, fallbackTheme.graphColorArgb)
+                    } else {
+                        val rawSpan = (dataMax - dataMin).coerceAtLeast(0f)
+                        val effMin: Float
+                        val effMax: Float
+                        if (rawSpan < minSpan) {
+                            val center = (dataMin + dataMax) * 0.5f
+                            var lo = center - minSpan * 0.5f
+                            var hi = center + minSpan * 0.5f
+                            if (allNonNegative && lo < 0f) {
+                                lo = 0f
+                                hi = minSpan
+                            }
+                            effMin = lo
+                            effMax = hi
+                        } else {
+                            val pad = rawSpan * 0.20f
+                            val lo = if (allNonNegative) (dataMin - pad).coerceAtLeast(0f) else dataMin - pad
+                            val hi = dataMax + pad
+                            effMin = lo
+                            effMax = hi
+                        }
+                        val firstPid = pidsInGroup.first()
+                        val lblColor = if (pidsInGroup.size == 1) {
+                            withAlpha(config.themeFor(firstPid).graphColorArgb, 200)
+                        } else {
+                            0xCC9FB0C4.toInt()
+                        }
+                        DynamicRange(effMin, effMax, firstPid, lblColor)
+                    }
+                }
+            } else {
+                emptyMap()
+            }
+
             graphPids.forEach { pid ->
                 val samples = snapshot.history[pid] ?: return@forEach
                 if (samples.size < 2) return@forEach
                 val theme = config.themeFor(pid)
-                val minV = theme.minMetric
-                val span = (theme.maxMetric - minV).coerceAtLeast(0.01f)
+                val dyn = dynamicRangesByUnit[pid.unitFor(config.unitSystem)]
+                val minV = dyn?.minMetric ?: theme.minMetric
+                val maxV = dyn?.maxMetric ?: theme.maxMetric
+                val span = (maxV - minV).coerceAtLeast(0.01f)
                 val c = theme.graphColorArgb
 
                 graphPath.reset()
                 graphFillPath.reset()
                 samples.forEachIndexed { sIdx, value ->
-                    val x = left + inset + innerW * (sIdx / (samples.size - 1f).coerceAtLeast(1f))
+                    val x = plotLeft + inset + innerW * (sIdx / (samples.size - 1f).coerceAtLeast(1f))
                     val norm = ((value - minV) / span).coerceIn(0f, 1f)
                     val y = bottom - inset - innerH * norm
                     if (sIdx == 0) {
@@ -672,7 +745,7 @@ class GaugeCanvasRenderer(context: Context? = null) {
                         graphFillPath.lineTo(x, y)
                     }
                 }
-                graphFillPath.lineTo(left + inset + innerW, bottom - inset)
+                graphFillPath.lineTo(plotLeft + inset + innerW, bottom - inset)
                 graphFillPath.close()
 
                 fillPaint.shader = LinearGradient(
@@ -690,11 +763,30 @@ class GaugeCanvasRenderer(context: Context? = null) {
                 canvas.drawPath(graphPath, strokePaint)
                 strokePaint.pathEffect = null
             }
+
+            // Keep dynamic axis min/max labels on the left side of the plot, clear of the top-right AA arrows
+            if (config.graphDynamicScale && dynamicRangesByUnit.isNotEmpty()) {
+                val rangeEntries = dynamicRangesByUnit.entries.take(2)
+                val labelSize = (plotH * 0.048f).coerceIn(10f, 14f)
+                leftTextPaint.typeface = monoTypeface
+                leftTextPaint.textSize = labelSize
+                rangeEntries.forEachIndexed { groupIdx, (unit, range) ->
+                    val maxStr = "${formatAxisValue(range.samplePid, range.maxMetric, config.unitSystem)}${if (unit == "°C" || unit == "°F" || unit == "°") "°" else " $unit"}"
+                    val minStr = formatAxisValue(range.samplePid, range.minMetric, config.unitSystem)
+                    leftTextPaint.color = range.labelColor
+                    if (groupIdx == 0) {
+                        canvas.drawText(maxStr, plotLeft + 12f, top + labelSize + 7f, leftTextPaint)
+                        canvas.drawText(minStr, plotLeft + 12f, bottom - 8f, leftTextPaint)
+                    } else {
+                        canvas.drawText(maxStr, plotLeft + 12f, top + labelSize * 2f + 12f, leftTextPaint)
+                        canvas.drawText(minStr, plotLeft + 12f, bottom - labelSize - 13f, leftTextPaint)
+                    }
+                }
+            }
         }
 
         val gap = if (graphPids.size >= 4) 8f else 10f
         val cardH = (plotH - gap * (graphPids.size - 1)) / graphPids.size.coerceAtLeast(1)
-        val lx = plotRight + 14f
         val nowMs = System.currentTimeMillis()
         graphPids.forEachIndexed { idx, pid ->
             val cyTop = top + idx * (cardH + gap)
@@ -702,16 +794,16 @@ class GaugeCanvasRenderer(context: Context? = null) {
             val c = theme.graphColorArgb
             val raw = snapshot.values[pid]
             val stale = snapshot.isPidStale(pid, config, nowMs)
-            rectF.set(lx, cyTop, right, cyTop + cardH)
+            rectF.set(legendLeft, cyTop, legendRight, cyTop + cardH)
             fillPaint.color = colorSurface
             canvas.drawRoundRect(rectF, 12f, 12f, fillPaint)
             fillPaint.color = if (stale) withAlpha(c, 120) else c
-            canvas.drawRoundRect(lx + 6f, cyTop + 8f, lx + 12f, cyTop + cardH - 8f, 3f, 3f, fillPaint)
+            canvas.drawRoundRect(legendLeft + 6f, cyTop + 8f, legendLeft + 12f, cyTop + cardH - 8f, 3f, 3f, fillPaint)
 
             // Mini sample line matching the trace's native DashPathEffect / thickness
             val sampleY = cyTop + cardH * 0.25f
-            val sampleEnd = right - 12f
-            val sampleStart = (sampleEnd - 38f).coerceAtLeast(lx + 68f)
+            val sampleEnd = legendRight - 12f
+            val sampleStart = (sampleEnd - 38f).coerceAtLeast(legendLeft + 68f)
             if (sampleEnd - sampleStart >= 18f) {
                 strokePaint.color = c
                 strokePaint.strokeWidth = if (theme.lineStyle == GraphLineStyle.THICK) 5.2f else 3.0f
@@ -723,19 +815,19 @@ class GaugeCanvasRenderer(context: Context? = null) {
             leftTextPaint.typeface = displayTypeface
             leftTextPaint.textSize = (cardH * 0.23f).coerceIn(11f, 18f)
             leftTextPaint.color = c
-            canvas.drawText(pid.shortLabel, lx + 20f, cyTop + cardH * 0.34f, leftTextPaint)
+            canvas.drawText(pid.shortLabel, legendLeft + 20f, cyTop + cardH * 0.34f, leftTextPaint)
             if (stale) {
                 fillPaint.color = colorWarn
-                canvas.drawCircle(right - 12f, cyTop + cardH * 0.72f, 4f, fillPaint)
+                canvas.drawCircle(legendRight - 12f, cyTop + cardH * 0.72f, 4f, fillPaint)
             }
 
             leftTextPaint.typeface = monoTypeface
             leftTextPaint.textSize = (cardH * 0.42f).coerceIn(18f, 36f)
             leftTextPaint.color = if (stale && raw != null) withAlpha(Color.WHITE, 125) else Color.WHITE
-            canvas.drawText(pid.formatValue(raw, config.unitSystem), lx + 20f, cyTop + cardH * 0.80f, leftTextPaint)
+            canvas.drawText(pid.formatValue(raw, config.unitSystem), legendLeft + 20f, cyTop + cardH * 0.80f, leftTextPaint)
 
             // Only the value legend card is tappable — NOT the graph lines or plot area
-            outHitBoxes?.add(SensorHitBox(RectF(lx, cyTop, right, cyTop + cardH), SensorHitTarget.GraphValue(idx)))
+            outHitBoxes?.add(SensorHitBox(RectF(legendLeft, cyTop, legendRight, cyTop + cardH), SensorHitTarget.GraphValue(idx)))
         }
 
         drawMinimalStatusMarker(canvas, right, top, snapshot, connectionState)
@@ -746,22 +838,13 @@ class GaugeCanvasRenderer(context: Context? = null) {
         right: Float,
         top: Float,
         snapshot: TelemetrySnapshot,
-        connectionState: ConnectionState
+        @Suppress("UNUSED_PARAMETER") connectionState: ConnectionState
     ) {
         if (snapshot.isSimulationMode) {
             rightTextPaint.typeface = monoTypeface
             rightTextPaint.textSize = 14f
             rightTextPaint.color = colorWarn
             canvas.drawText("DEMO", right - 2f, top + 13f, rightTextPaint)
-        } else {
-            val dotColor = when (connectionState) {
-                is ConnectionState.Connected -> colorOk
-                is ConnectionState.Initializing, is ConnectionState.Connecting, is ConnectionState.Scanning -> colorPrimary
-                is ConnectionState.Error -> colorDanger
-                else -> colorMuted
-            }
-            fillPaint.color = dotColor
-            canvas.drawCircle(right - 8f, top + 8f, 5.5f, fillPaint)
         }
     }
 
@@ -848,6 +931,34 @@ class GaugeCanvasRenderer(context: Context? = null) {
         canvas.drawText(valueStr, textLeft, baselineY, leftTextPaint)
 
         return RectF(groupLeft, cy - textSize * 0.52f, groupLeft + groupW, cy + textSize * 0.52f)
+    }
+
+    private fun minimumDynamicSpanMetric(pid: ObdPid, minMetric: Float, maxMetric: Float): Float = when (pid) {
+        ObdPid.VEHICLE_SPEED,
+        ObdPid.WHEEL_SPD_FL, ObdPid.WHEEL_SPD_FR, ObdPid.WHEEL_SPD_RL, ObdPid.WHEEL_SPD_RR -> 5f
+        ObdPid.OIL_TEMP, ObdPid.COOLANT, ObdPid.INTAKE_TEMP, ObdPid.CAT_TEMP,
+        ObdPid.TPMS_FL_T, ObdPid.TPMS_FR_T, ObdPid.TPMS_RL_T, ObdPid.TPMS_RR_T -> 4f
+        ObdPid.VOLTAGE -> 0.3f
+        ObdPid.TPMS_FL_P, ObdPid.TPMS_FR_P, ObdPid.TPMS_RL_P, ObdPid.TPMS_RR_P -> 0.15f
+        ObdPid.AFR_CMD -> 0.12f
+        ObdPid.TIMING -> 4f
+        ObdPid.ENGINE_LOAD, ObdPid.THROTTLE, ObdPid.PEDAL_POS, ObdPid.FUEL_LEVEL,
+        ObdPid.STFT, ObdPid.LTFT -> 5f
+        else -> ((maxMetric - minMetric) * 0.08f).coerceAtLeast(0.5f)
+    }
+
+    private fun formatAxisValue(pid: ObdPid, metricValue: Float, units: UnitSystem): String {
+        val converted = pid.convertFromMetric(metricValue, units)
+        return when {
+            pid == ObdPid.VOLTAGE || pid == ObdPid.AFR_CMD -> String.format(java.util.Locale.US, "%.1f", converted)
+            pid in ObdPid.TPMS_PRESSURE_PIDS -> if (units == UnitSystem.IMPERIAL) {
+                String.format(java.util.Locale.US, "%.1f", converted)
+            } else {
+                String.format(java.util.Locale.US, "%.2f", converted)
+            }
+            kotlin.math.abs(converted) < 10f -> String.format(java.util.Locale.US, "%.1f", converted)
+            else -> kotlin.math.round(converted).toInt().toString()
+        }
     }
 
     private fun withAlpha(color: Int, alpha: Int): Int =

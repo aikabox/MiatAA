@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,6 +75,8 @@ fun AaScreen(
     onSetSlotPid: (Int, ObdPid) -> Unit,
     onSetGraphCount: (Int) -> Unit,
     onSetGraphPid: (Int, ObdPid) -> Unit,
+    onSetGraphDynamicScale: (Boolean) -> Unit,
+    onSetExpandIntoTopArea: (Boolean) -> Unit,
     onSaveSensorScale: (ObdPid, Float, Float, GraphLineStyle?, Boolean) -> Unit,
     onToggleSimulation: () -> Unit,
     onResetPeaks: () -> Unit,
@@ -145,13 +148,13 @@ fun AaScreen(
                 is ConnectionState.Initializing -> "Inizializzazione ${conn.deviceName}..."
                 is ConnectionState.Scanning -> "Scansione BLE in corso..."
                 is ConnectionState.Error -> conn.message
-                else -> if (cfg.savedDeviceAddress != null) "Nexlink pronto: ${cfg.savedDeviceName ?: cfg.savedDeviceAddress}" else "Nessun dongle BLE abbinato"
+                else -> if (cfg.savedDeviceAddress != null) "Adattatore pronto: ${cfg.savedDeviceName ?: cfg.savedDeviceAddress}" else "Nessun adattatore BLE abbinato"
             }
             val subtitleText = when {
-                snap.isSimulationMode -> "Simulazione connessione attiva (dati fittizi per test 800×480)"
+                snap.isSimulationMode -> "Simulazione connessione attiva (dati fittizi · ${state.carDisplayInfo.effectiveVisibleWidth}×${state.carDisplayInfo.effectiveVisibleHeight})"
                 isConnected -> "Latenza media ${state.gattDebug.avgLatencyMs} ms · ${String.format(java.util.Locale.US, "%.1f", snap.hz)} camp/s"
                 cfg.savedDeviceAddress != null -> "Tocca per connettere o aprire la scheda BLE"
-                else -> "Configura il Nexas Nexlink in Impostazioni"
+                else -> "Configura l'adattatore OBD2 BLE in Impostazioni"
             }
 
             Surface(
@@ -223,12 +226,13 @@ fun AaScreen(
             }
         }
 
-        // Interactive 800x480 live preview (tap any sensor/value directly; pencil edits layout)
+        // Interactive live preview matching real AA surface / visibleArea
         item {
             CarDisplayPreviewCard(
                 config = cfg,
                 snapshot = snap,
                 connectionState = state.connectionState,
+                carDisplayInfo = state.carDisplayInfo,
                 onEditLayout = { showLayoutOptions = true },
                 onSensorTap = { target -> activeHitTarget = target },
                 modifier = Modifier.widthIn(max = 720.dp)
@@ -349,6 +353,46 @@ fun AaScreen(
             }
         }
 
+        // Expand into Android Auto top overlay strip option
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 720.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSetExpandIntoTopArea(!cfg.expandIntoTopArea) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("expand_top_area_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Espandi in area superiore",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Sfrutta la fascia alta riservata ad Android Auto; le frecce < > o le notifiche possono sovrapporsi temporaneamente.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = cfg.expandIntoTopArea,
+                        onCheckedChange = onSetExpandIntoTopArea,
+                        modifier = Modifier.testTag("expand_top_area_switch")
+                    )
+                }
+            }
+        }
+
         item { Spacer(Modifier.height(12.dp)) }
     }
 
@@ -361,6 +405,7 @@ fun AaScreen(
             onToggleWheelMetric = onToggleWheelMetric,
             onSelectValuesGridLayout = onSelectValuesGridLayout,
             onSetGraphCount = onSetGraphCount,
+            onSetGraphDynamicScale = onSetGraphDynamicScale,
             onDismiss = { showLayoutOptions = false }
         )
     }
@@ -384,7 +429,7 @@ fun AaScreen(
 
         SensorHitTarget.IntakeTemp -> {
             SensorPickerDialog(
-                title = "Sensore sinistra (alto)",
+                title = "Sensore destra (alto)",
                 selectedPid = cfg.topViewLeftMidPid,
                 config = cfg,
                 showScaleFields = false,
@@ -398,7 +443,7 @@ fun AaScreen(
 
         SensorHitTarget.BatteryVoltage -> {
             SensorPickerDialog(
-                title = "Sensore sinistra (basso)",
+                title = "Sensore destra (basso)",
                 selectedPid = cfg.topViewLeftBottomPid,
                 config = cfg,
                 showScaleFields = false,

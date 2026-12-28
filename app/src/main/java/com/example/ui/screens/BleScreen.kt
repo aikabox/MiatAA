@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -46,9 +45,8 @@ import com.example.ui.theme.EmeraldLive
 import com.example.ui.theme.JetBrainsMonoFontFamily
 
 /**
- * Runtime BLE tab: quick connect/disconnect, 3-tier polling intervals,
- * oil PID fallback, per-PID class overrides/verification, and AT/GATT console.
- * One-time dongle pairing lives in Impostazioni.
+ * Runtime BLE tab: quick connect/disconnect, collapsible polling/PID panel,
+ * AA display & GATT diagnostics, AT console, and saved session logs.
  */
 @Composable
 fun BleScreen(
@@ -58,11 +56,9 @@ fun BleScreen(
     onOpenSettingsTab: () -> Unit,
     onStartPidVerification: () -> Unit,
     onClearPidBackoff: () -> Unit,
-    onSetAutoReconnect: (Boolean) -> Unit,
     onSetPollingIntervals: (PollingIntervals) -> Unit,
     onSetPidPollingClass: (ObdPid, PollingClass) -> Unit,
     onResetPidPollingOverrides: () -> Unit,
-    onSetOilTempUseGenericPid: (Boolean) -> Unit,
     onReadSessionLog: (String) -> String,
     onCreateShareLogIntent: (String) -> Intent?,
     onClearSessionLogs: () -> Unit,
@@ -90,7 +86,7 @@ fun BleScreen(
                 Column {
                     Text(text = "BLE & Polling", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        text = "Frequenze Nexlink, verifica PID e console AT",
+                        text = "Frequenze adattatore, verifica PID e console AT",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -184,54 +180,23 @@ fun BleScreen(
             }
         }
 
-        // 3-tier configurable BLE polling intervals
+        // Collapsible unified polling intervals + PID classes panel
         item {
-            PollingIntervalsCard(
+            PollingAndPidPanelCard(
                 state = state,
-                onSetAutoReconnect = onSetAutoReconnect,
                 onSetPollingIntervals = onSetPollingIntervals,
+                onSetPidPollingClass = onSetPidPollingClass,
+                onResetPidPollingOverrides = onResetPidPollingOverrides,
                 modifier = Modifier.widthIn(max = 720.dp)
             )
         }
 
-        // Oil temp generic PID option
+        // Standalone PID verification card placed right before diagnostics
         item {
-            Surface(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Fallback olio generico (015C)", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Spento usa il PID Skyactiv-G 221310 (header 7E0)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = cfg.oilTempUseGenericPid,
-                        onCheckedChange = onSetOilTempUseGenericPid,
-                        modifier = Modifier.testTag("oil_generic_pid_switch")
-                    )
-                }
-            }
-        }
-
-        // PID compatibility verification & per-PID class overrides
-        item {
-            PidClassAndVerificationCard(
+            PidVerificationCard(
                 state = state,
                 onStartPidVerification = onStartPidVerification,
                 onClearPidBackoff = onClearPidBackoff,
-                onSetPidPollingClass = onSetPidPollingClass,
-                onResetPidPollingOverrides = onResetPidPollingOverrides,
                 modifier = Modifier.widthIn(max = 720.dp)
             )
         }
@@ -281,7 +246,7 @@ fun BleScreen(
                             )
                             if (!disp.hasSurface) {
                                 Text(
-                                    text = "In attesa di collegamento Android Auto… (preview 800×480, vis 800×420)",
+                                    text = "In attesa di collegamento Android Auto… (preview 800×400, vis 776×300)",
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -299,10 +264,10 @@ fun BleScreen(
                                 }
                                 val ratioText = if (disp.hasVisibleArea && disp.visibleHeight > 0) {
                                     val r = disp.visibleWidth.toFloat() / disp.visibleHeight.toFloat()
-                                    String.format(java.util.Locale.US, "ratio %.2f (preview 1.90)", r)
+                                    String.format(java.util.Locale.US, "ratio %.2f (default 2.59)", r)
                                 } else if (disp.surfaceHeight > 0) {
                                     val r = disp.surfaceWidth.toFloat() / disp.surfaceHeight.toFloat()
-                                    String.format(java.util.Locale.US, "ratio %.2f (preview 1.67)", r)
+                                    String.format(java.util.Locale.US, "ratio %.2f (default 2.00)", r)
                                 } else {
                                     ""
                                 }

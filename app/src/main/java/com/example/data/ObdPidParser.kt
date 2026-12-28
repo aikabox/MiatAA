@@ -108,7 +108,7 @@ object ObdPidParser {
                 (((a * 256) + b) / 10f) - 40f
             }
             // Lambda / Equivalence ratio: ((A * 256) + B) * (2 / 65536) [λ]
-            ObdPid.AFR_CMD, ObdPid.O2_LAMBDA -> {
+            ObdPid.AFR_CMD -> {
                 val (a, b) = readTwoBytes(dataHex) ?: return null
                 ((a * 256) + b) * (2f / 65536f)
             }
@@ -125,6 +125,26 @@ object ObdPidParser {
             ObdPid.VOLTAGE -> null
         }
     }
+
+    /**
+     * Detects explicit ISO 15765 negative responses indicating a PID/sub-function is
+     * permanently unsupported by the queried ECU:
+     * - NRC 11: serviceNotSupported
+     * - NRC 12: subFunctionNotSupported (e.g. 7F0112 on MX-5 ND for 0124)
+     * - NRC 31: requestOutOfRange (common UDS Mode 22 unsupported response)
+     */
+    fun isExplicitUnsupportedNegativeResponse(rawResponse: String): Boolean {
+        val cleaned = rawResponse
+            .uppercase()
+            .replace("\r", "")
+            .replace("\n", "")
+            .replace(">", "")
+            .replace(" ", "")
+            .trim()
+        return UNSUPPORTED_NRC_REGEX.containsMatchIn(cleaned)
+    }
+
+    private val UNSUPPORTED_NRC_REGEX = Regex("7F(?:01|22)(?:11|12|31)")
 
     fun parseVoltage(rawResponse: String): Float? {
         val regex = Regex("""(\d{1,2}(?:\.\d{1,2})?)\s*V?""", RegexOption.IGNORE_CASE)

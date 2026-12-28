@@ -104,7 +104,6 @@ private fun MiatAARoot(
                                         contentDescription = tab.label
                                     )
                                 },
-                                label = { Text(tab.label, maxLines = 1) },
                                 modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
                             )
                         }
@@ -130,7 +129,6 @@ private fun MiatAARoot(
                                         contentDescription = tab.label
                                     )
                                 },
-                                label = { Text(tab.label, maxLines = 1) },
                                 modifier = Modifier.testTag("nav_rail_${tab.name.lowercase()}")
                             )
                         }
@@ -153,6 +151,8 @@ private fun MiatAARoot(
                             onSetSlotPid = viewModel::setSlotPid,
                             onSetGraphCount = viewModel::setGraphCount,
                             onSetGraphPid = viewModel::setGraphPid,
+                            onSetGraphDynamicScale = viewModel::setGraphDynamicScale,
+                            onSetExpandIntoTopArea = viewModel::setExpandIntoTopArea,
                             onSaveSensorScale = viewModel::saveSensorScale,
                             onToggleSimulation = viewModel::toggleSimulation,
                             onResetPeaks = viewModel::resetPeaks,
@@ -175,11 +175,9 @@ private fun MiatAARoot(
                             onOpenSettingsTab = { activeTab = AppTab.SETTINGS },
                             onStartPidVerification = viewModel::startPidVerification,
                             onClearPidBackoff = viewModel::clearPidBackoff,
-                            onSetAutoReconnect = viewModel::setAutoReconnect,
                             onSetPollingIntervals = viewModel::setPollingIntervals,
                             onSetPidPollingClass = viewModel::setPidPollingClass,
                             onResetPidPollingOverrides = viewModel::resetPidPollingOverrides,
-                            onSetOilTempUseGenericPid = viewModel::setOilTempUseGenericPid,
                             onReadSessionLog = viewModel::getSessionLogText,
                             onCreateShareLogIntent = viewModel::createShareLogIntent,
                             onClearSessionLogs = viewModel::clearSessionLogs
@@ -191,6 +189,7 @@ private fun MiatAARoot(
                             onStopScan = viewModel::stopScan,
                             onConnect = viewModel::connect,
                             onClearSavedDevice = viewModel::clearSavedDevice,
+                            onSetAutoReconnect = viewModel::setAutoReconnect,
                             onSetDisconnectReminderEnabled = viewModel::setDisconnectReminderEnabled,
                             onSendTestNotification = viewModel::sendTestDisconnectNotification,
                             onSelectUnits = viewModel::setUnitSystem,

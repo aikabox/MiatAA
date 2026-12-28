@@ -36,6 +36,8 @@ class SettingsRepository(private val context: Context) {
         // Graph customization (up to 4 traces)
         val GRAPH_COUNT = intPreferencesKey("graph_count")
         val GRAPH_PIDS = stringPreferencesKey("graph_pids")
+        val GRAPH_DYNAMIC_SCALE = booleanPreferencesKey("graph_dynamic_scale")
+        val EXPAND_TOP_AREA = booleanPreferencesKey("expand_top_area")
 
         // Oil temp generic PID option
         val OIL_GENERIC_PID = booleanPreferencesKey("oil_generic_pid")
@@ -51,6 +53,8 @@ class SettingsRepository(private val context: Context) {
         val POLL_SLOW_MS = longPreferencesKey("poll_slow_ms")
         val POLL_MIN_GAP_MS = longPreferencesKey("poll_min_gap_ms")
         val PID_CLASS_OVERRIDES = stringPreferencesKey("pid_class_overrides")
+        val WHEEL_APPLY_ALL_BY_CATEGORY = stringPreferencesKey("wheel_apply_all_by_category")
+        val LAST_CAR_DISPLAY = stringPreferencesKey("last_car_display")
 
         fun slotPid(index: Int) = stringPreferencesKey("slot_${index}_pid")
         fun sensorTheme(pidId: String) = stringPreferencesKey("sensor_theme_$pidId")
@@ -92,6 +96,18 @@ class SettingsRepository(private val context: Context) {
             ?.toMap()
             .orEmpty()
 
+        val wheelApplyAll = prefs[Keys.WHEEL_APPLY_ALL_BY_CATEGORY]
+            ?.split(",")
+            ?.mapNotNull { entry ->
+                val parts = entry.split("=")
+                if (parts.size != 2) return@mapNotNull null
+                val key = parts[0].trim()
+                val enabled = parts[1].trim().toBooleanStrictOrNull() ?: return@mapNotNull null
+                key to enabled
+            }
+            ?.toMap()
+            .orEmpty()
+
         val sensorThemes = buildMap {
             ObdPid.entries.forEach { pid ->
                 val raw = prefs[Keys.sensorTheme(pid.id)] ?: return@forEach
@@ -122,6 +138,8 @@ class SettingsRepository(private val context: Context) {
             slots = slots,
             graphCount = (prefs[Keys.GRAPH_COUNT] ?: 3).coerceIn(1, 4),
             graphPids = graphPids,
+            graphDynamicScale = prefs[Keys.GRAPH_DYNAMIC_SCALE] ?: true,
+            expandIntoTopArea = prefs[Keys.EXPAND_TOP_AREA] ?: false,
             sensorThemes = sensorThemes,
             savedDeviceAddress = prefs[Keys.SAVED_DEVICE_ADDRESS],
             savedDeviceName = prefs[Keys.SAVED_DEVICE_NAME],
@@ -130,8 +148,13 @@ class SettingsRepository(private val context: Context) {
             oppoInstallerMode = prefs[Keys.OPPO_INSTALLER_MODE] ?: true,
             pollingIntervals = pollingIntervals,
             pidPollingOverrides = overrides,
-            oilTempUseGenericPid = prefs[Keys.OIL_GENERIC_PID] ?: false
+            oilTempUseGenericPid = prefs[Keys.OIL_GENERIC_PID] ?: false,
+            wheelApplyAllByCategory = wheelApplyAll
         )
+    }
+
+    val lastCarDisplayFlow: Flow<CarDisplayInfo?> = context.miatAADataStore.data.map { prefs ->
+        decodeCarDisplayInfo(prefs[Keys.LAST_CAR_DISPLAY])
     }
 
     suspend fun setActivePage(page: DashboardPage) {
@@ -202,6 +225,14 @@ class SettingsRepository(private val context: Context) {
         context.miatAADataStore.edit { it[Keys.GRAPH_PIDS] = mutable.joinToString(",") { p -> p.id } }
     }
 
+    suspend fun setGraphDynamicScale(enabled: Boolean) {
+        context.miatAADataStore.edit { it[Keys.GRAPH_DYNAMIC_SCALE] = enabled }
+    }
+
+    suspend fun setExpandIntoTopArea(enabled: Boolean) {
+        context.miatAADataStore.edit { it[Keys.EXPAND_TOP_AREA] = enabled }
+    }
+
     suspend fun saveSensorThemes(themes: List<SensorTheme>) {
         context.miatAADataStore.edit { prefs ->
             themes.forEach { theme ->
@@ -227,7 +258,7 @@ class SettingsRepository(private val context: Context) {
                 prefs.remove(Keys.SAVED_DEVICE_NAME)
             } else {
                 prefs[Keys.SAVED_DEVICE_ADDRESS] = address
-                prefs[Keys.SAVED_DEVICE_NAME] = name ?: "Nexlink BLE"
+                prefs[Keys.SAVED_DEVICE_NAME] = name ?: "Adattatore BLE"
             }
         }
     }
@@ -267,6 +298,61 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun resetPidPollingOverrides() {
         context.miatAADataStore.edit { it.remove(Keys.PID_CLASS_OVERRIDES) }
+    }
+
+    suspend fun setWheelApplyAll(categoryKey: String, applyAll: Boolean, current: Map<String, Boolean>) {
+        val updated = current.toMutableMap().apply { put(categoryKey, applyAll) }
+        context.miatAADataStore.edit { prefs ->
+            prefs[Keys.WHEEL_APPLY_ALL_BY_CATEGORY] = updated.entries.joinToString(",") { "${it.key}=${it.value}" }
+        }
+    }
+
+    suspend fun saveLastCarDisplay(info: CarDisplayInfo) {
+        if (!info.hasSurface) return
+        context.miatAADataStore.edit { prefs ->
+            prefs[Keys.LAST_CAR_DISPLAY] = encodeCarDisplayInfo(info)
+        }
+    }
+
+    private fun encodeCarDisplayInfo(info: CarDisplayInfo): String = listOf(
+        info.surfaceWidth,
+        info.surfaceHeight,
+        info.dpi,
+        info.visibleLeft,
+        info.visibleTop,
+        info.visibleRight,
+        info.visibleBottom,
+        if (info.hasVisibleArea) 1 else 0,
+        info.stableLeft,
+        info.stableTop,
+        info.stableRight,
+        info.stableBottom,
+        if (info.hasStableArea) 1 else 0
+    ).joinToString("|")
+
+    private fun decodeCarDisplayInfo(raw: String?): CarDisplayInfo? {
+        if (raw.isNullOrBlank()) return null
+        val p = raw.split("|").map { it.toIntOrNull() }
+        if (p.size < 13 || p.any { it == null }) return null
+        val sw = p[0]!!
+        val sh = p[1]!!
+        if (sw <= 0 || sh <= 0) return null
+        return CarDisplayInfo(
+            surfaceWidth = sw,
+            surfaceHeight = sh,
+            dpi = p[2]!!,
+            visibleLeft = p[3]!!,
+            visibleTop = p[4]!!,
+            visibleRight = p[5]!!,
+            visibleBottom = p[6]!!,
+            hasVisibleArea = p[7] == 1,
+            stableLeft = p[8]!!,
+            stableTop = p[9]!!,
+            stableRight = p[10]!!,
+            stableBottom = p[11]!!,
+            hasStableArea = p[12] == 1,
+            isSurfaceActive = false
+        )
     }
 
     private fun encodeSensorTheme(theme: SensorTheme): String = listOf(

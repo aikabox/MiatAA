@@ -40,7 +40,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Fair, header-aware BLE GATT OBD2 scheduler tuned for Nexas Nexlink on Mazda MX-5 ND.
+ * Fair, header-aware BLE GATT OBD2 scheduler tuned for ELM327 BLE adapters on Mazda MX-5 ND.
  *
  * Key properties:
  * - Polls ONLY the PIDs currently displayed on the active screen (AA or foreground phone app).
@@ -345,7 +345,7 @@ class BleObdManager(
         wasConnectedSession.set(false)
         hadTimeoutOnLastCommand = false
         currentDeviceAddress = address
-        currentDeviceName = displayName.ifBlank { "Nexlink BLE" }
+        currentDeviceName = displayName.ifBlank { "Adattatore BLE" }
         currentHeader = ""
         lastLoggedActivePids = emptyList()
         sessionLogger.startSession(currentDeviceName, address, getSessionSummaryHeader())
@@ -369,7 +369,7 @@ class BleObdManager(
 
     fun disconnect(notifyUser: Boolean = true, reason: String = "manual") {
         val hadSession = wasConnectedSession.getAndSet(false)
-        val droppedName = currentDeviceName.ifBlank { "Nexlink BLE" }
+        val droppedName = currentDeviceName.ifBlank { "Adattatore BLE" }
         manualDisconnect = true
         verifyRequested = false
         stopPolling()
@@ -400,7 +400,7 @@ class BleObdManager(
 
     fun requestPidVerification() {
         if (_connectionState.value !is ConnectionState.Connected) {
-            appendLog("Connetti il Nexlink prima di verificare i PID", category = "VERIFY")
+            appendLog("Connetti l'adattatore OBD2 prima di verificare i PID", category = "VERIFY")
             return
         }
         clearBackoff()
@@ -618,7 +618,7 @@ class BleObdManager(
                 "ATS0" to 1200L,  // Spaces off
                 "ATH0" to 1200L,  // Headers off
                 "ATCAF1" to 1000L,// CAN auto formatting on
-                "ATAT1" to 1000L, // Adaptive timing (safe for Nexlink + slow ECUs)
+                "ATAT1" to 1000L, // Adaptive timing (safe for BLE ELM327 + slow ECUs)
                 "ATCRA" to 900L,  // Clear any residual CAN receive filter
                 "ATSP6" to 2200L  // ISO 15765-4 CAN 11-bit 500kbps (Mazda HS-CAN)
             )
@@ -654,6 +654,13 @@ class BleObdManager(
                     continue
                 }
                 if (activePids != lastLoggedActivePids) {
+                    val previousSet = lastLoggedActivePids.toSet()
+                    activePids.forEach { pid ->
+                        if (pid !in previousSet) {
+                            // Clear stale schedule so re-activated PIDs poll immediately and don't spike maxOv
+                            nextDueMs.remove(pid)
+                        }
+                    }
                     lastLoggedActivePids = activePids
                     sessionLogger.logEvent(
                         "ACTIVE",
@@ -692,9 +699,11 @@ class BleObdManager(
                 }
 
                 val chosen = pickNextFairPid(duePids, now)
-                val dueTime = nextDueMs[chosen] ?: now
-                if (dueTime > 0L && now > dueTime) {
-                    val overdue = now - dueTime
+                val dueTime = nextDueMs[chosen] ?: 0L
+                val backoffTime = backoffUntilMs[chosen] ?: 0L
+                val effectiveDue = maxOf(dueTime, backoffTime)
+                if (dueTime > 0L && now > effectiveDue) {
+                    val overdue = now - effectiveDue
                     val stats = pidStats.getOrPut(chosen) { PidPollStats() }
                     if (overdue > stats.maxOverdueMs) stats.maxOverdueMs = overdue
                 }
@@ -842,19 +851,32 @@ class BleObdManager(
                     category = "VERIFY"
                 )
             } else {
-                val misses = (consecutiveFailures[pid] ?: 0) + 1
-                consecutiveFailures[pid] = misses
                 val reasonTag = if (!headerReady) "header_err" else cleanLog(raw)
-                sessionLogger.logEvent(
-                    "MISS",
-                    "${pid.shortLabel} ($cmd hdr=${pid.header ?: "AT"}) #$misses raw=\"$reasonTag\" (${elapsed}ms)"
-                )
-                if (misses >= 3) {
-                    val until = finishedAt + LIVE_BACKOFF_MS
+                val isExplicitUnsupported = headerReady && raw != null &&
+                    ObdPidParser.isExplicitUnsupportedNegativeResponse(raw)
+                if (isExplicitUnsupported) {
+                    val until = finishedAt + UNSUPPORTED_BACKOFF_MS
                     backoffUntilMs[pid] = until
                     consecutiveFailures[pid] = 0
-                    onPidStatus(pid, PidStatus.PAUSED, until)
-                    appendLog("Pausa 45s ${pid.shortLabel} ($reasonTag x3)", category = "BACKOFF")
+                    onPidStatus(pid, PidStatus.UNSUPPORTED, until)
+                    appendLog(
+                        "N/D ${pid.shortLabel} ($cmd hdr=${pid.header ?: "AT"} raw=\"$reasonTag\" — non supportato)",
+                        category = "BACKOFF"
+                    )
+                } else {
+                    val misses = (consecutiveFailures[pid] ?: 0) + 1
+                    consecutiveFailures[pid] = misses
+                    sessionLogger.logEvent(
+                        "MISS",
+                        "${pid.shortLabel} ($cmd hdr=${pid.header ?: "AT"}) #$misses raw=\"$reasonTag\" (${elapsed}ms)"
+                    )
+                    if (misses >= 3) {
+                        val until = finishedAt + LIVE_BACKOFF_MS
+                        backoffUntilMs[pid] = until
+                        consecutiveFailures[pid] = 0
+                        onPidStatus(pid, PidStatus.PAUSED, until)
+                        appendLog("Pausa 45s ${pid.shortLabel} ($reasonTag x3)", category = "BACKOFF")
+                    }
                 }
             }
             return false
@@ -900,6 +922,7 @@ class BleObdManager(
     companion object {
         private const val LIVE_BACKOFF_MS = 45_000L
         private const val VERIFY_BACKOFF_MS = 5 * 60 * 1000L
+        private const val UNSUPPORTED_BACKOFF_MS = 30 * 60 * 1000L
         private const val HEADER_TIMEOUT_MS = 1000L
         private const val SUMMARY_INTERVAL_MS = 10_000L
     }

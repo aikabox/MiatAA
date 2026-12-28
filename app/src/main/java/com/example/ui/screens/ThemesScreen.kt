@@ -234,6 +234,7 @@ fun ThemesScreen(
         SensorThemeEditorDialog(
             initialTheme = cfg.themeFor(pid),
             units = cfg.unitSystem,
+            initialApplyToAllWheels = cfg.shouldApplyThemeToAllWheels(pid),
             onDismiss = { editingPid = null },
             onSave = { updated, applyToAllWheels ->
                 onSaveSensorTheme(updated, applyToAllWheels)

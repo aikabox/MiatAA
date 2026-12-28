@@ -113,6 +113,13 @@ class TelemetryRepository(
                 }
             }
         }
+        scope.launch {
+            settingsRepository.lastCarDisplayFlow.collect { saved ->
+                if (saved != null && !_carDisplayInfo.value.hasSurface) {
+                    _carDisplayInfo.value = saved
+                }
+            }
+        }
     }
 
     fun setPhoneForeground(foreground: Boolean) {
@@ -124,40 +131,46 @@ class TelemetryRepository(
     }
 
     fun onCarSurfaceAvailable(width: Int, height: Int, dpi: Int) {
-        _carDisplayInfo.value = CarDisplayInfo(
+        val updated = CarDisplayInfo(
             surfaceWidth = width,
             surfaceHeight = height,
             dpi = dpi,
             isSurfaceActive = true
         )
+        _carDisplayInfo.value = updated
+        scope.launch { settingsRepository.saveLastCarDisplay(updated) }
         sessionLogger.logEvent("AA_DISP", "surface=${width}x${height} @${dpi}dpi (reset visible/stable)")
     }
 
     fun onCarVisibleAreaChanged(left: Int, top: Int, right: Int, bottom: Int) {
-        _carDisplayInfo.update {
-            it.copy(
+        var latest: CarDisplayInfo? = null
+        _carDisplayInfo.update { current ->
+            current.copy(
                 visibleLeft = left,
                 visibleTop = top,
                 visibleRight = right,
                 visibleBottom = bottom,
                 hasVisibleArea = true
-            )
+            ).also { latest = it }
         }
+        latest?.let { info -> scope.launch { settingsRepository.saveLastCarDisplay(info) } }
         val w = (right - left).coerceAtLeast(0)
         val h = (bottom - top).coerceAtLeast(0)
         sessionLogger.logEvent("AA_DISP", "visible=${w}x${h} [$left,$top-$right,$bottom]")
     }
 
     fun onCarStableAreaChanged(left: Int, top: Int, right: Int, bottom: Int) {
-        _carDisplayInfo.update {
-            it.copy(
+        var latest: CarDisplayInfo? = null
+        _carDisplayInfo.update { current ->
+            current.copy(
                 stableLeft = left,
                 stableTop = top,
                 stableRight = right,
                 stableBottom = bottom,
                 hasStableArea = true
-            )
+            ).also { latest = it }
         }
+        latest?.let { info -> scope.launch { settingsRepository.saveLastCarDisplay(info) } }
         val w = (right - left).coerceAtLeast(0)
         val h = (bottom - top).coerceAtLeast(0)
         sessionLogger.logEvent("AA_DISP", "stable=${w}x${h} [$left,$top-$right,$bottom]")
@@ -170,7 +183,7 @@ class TelemetryRepository(
 
     /**
      * Called when the user selects MiatAA on the Mazda MX-5 Android Auto screen (USB).
-     * Automatically reconnects to the saved Nexlink BLE device without forcing a background FGS.
+     * Automatically reconnects to the saved OBD2 BLE adapter without forcing a background FGS.
      */
     fun onCarSessionStarted() {
         isCarSurfaceVisible = true
@@ -183,7 +196,7 @@ class TelemetryRepository(
             state is ConnectionState.Disconnected &&
             TelemetryForegroundService.hasConnectedDevicePermission(context)
         ) {
-            bleManager.connect(addr, cfg.savedDeviceName ?: "Nexlink BLE")
+            bleManager.connect(addr, cfg.savedDeviceName ?: "Adattatore BLE")
         }
     }
 
@@ -314,7 +327,6 @@ class TelemetryRepository(
                 val stft = (sin(t * 0.9).toFloat() * 6.5f).coerceIn(-12f, 12f)
                 val ltft = (1.8f + sin(t * 0.09).toFloat() * 2.2f).coerceIn(-8f, 8f)
                 val afrCmd = (0.98f - briskWave * 0.14f).coerceIn(0.80f, 1.05f)
-                val o2Lambda = (afrCmd + sin(t * 1.1).toFloat() * 0.025f).coerceIn(0.78f, 1.08f)
                 val fuelRail = (78f + briskWave * 88f).coerceIn(32f, 198f)
                 val catTemp = (620f + warmWave * 195f).coerceIn(340f, 895f)
                 val fuel = (64f - ((t * 0.015) % 8.0).toFloat()).coerceIn(15f, 100f)
@@ -347,7 +359,6 @@ class TelemetryRepository(
                     ObdPid.STFT to stft,
                     ObdPid.LTFT to ltft,
                     ObdPid.AFR_CMD to afrCmd,
-                    ObdPid.O2_LAMBDA to o2Lambda,
                     ObdPid.FUEL_RAIL_P to fuelRail,
                     ObdPid.CAT_TEMP to catTemp,
                     ObdPid.FUEL_LEVEL to fuel

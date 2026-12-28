@@ -86,7 +86,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun connectSaved() {
         val cfg = uiState.value.config
         val addr = cfg.savedDeviceAddress ?: return
-        connect(addr, cfg.savedDeviceName ?: "Nexlink BLE")
+        connect(addr, cfg.savedDeviceName ?: "Adattatore BLE")
     }
 
     fun disconnect() {
@@ -193,15 +193,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setGraphDynamicScale(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setGraphDynamicScale(enabled) }
+    }
+
+    fun setExpandIntoTopArea(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setExpandIntoTopArea(enabled) }
+    }
+
     fun saveSensorTheme(theme: SensorTheme, applyToAllWheels: Boolean) {
         val targets = if (applyToAllWheels) theme.pid.wheelPeers() else listOf(theme.pid)
         val themes = targets.map { peer -> theme.copy(pid = peer) }
-        viewModelScope.launch { settingsRepo.saveSensorThemes(themes) }
+        val categoryKey = theme.pid.wheelCategoryKey()
+        val currentMap = uiState.value.config.wheelApplyAllByCategory
+        viewModelScope.launch {
+            if (categoryKey != null) {
+                settingsRepo.setWheelApplyAll(categoryKey, applyToAllWheels, currentMap)
+            }
+            settingsRepo.saveSensorThemes(themes)
+        }
     }
 
     fun resetSensorTheme(pid: ObdPid, applyToAllWheels: Boolean) {
         val targets = if (applyToAllWheels) pid.wheelPeers() else listOf(pid)
-        viewModelScope.launch { settingsRepo.resetSensorThemes(targets) }
+        val categoryKey = pid.wheelCategoryKey()
+        val currentMap = uiState.value.config.wheelApplyAllByCategory
+        viewModelScope.launch {
+            if (categoryKey != null) {
+                settingsRepo.setWheelApplyAll(categoryKey, applyToAllWheels, currentMap)
+            }
+            settingsRepo.resetSensorThemes(targets)
+        }
     }
 
     fun saveSensorScale(

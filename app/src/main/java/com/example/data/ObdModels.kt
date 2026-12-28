@@ -520,23 +520,6 @@ enum class ObdPid(
         defaultPollingClass = PollingClass.FAST,
         group = PidGroup.TUNING
     ),
-    O2_LAMBDA(
-        id = "o2_lambda",
-        header = "7E0",
-        command = "0124",
-        responsePrefix = "4124",
-        label = "Sonda O2 Wideband (B1S1)",
-        shortLabel = "O2 λ",
-        metricUnit = "λ",
-        imperialUnit = "AFR",
-        defaultMin = 0.70f,
-        defaultMax = 1.30f,
-        defaultWarning = 0.78f,
-        defaultDanger = 1.08f,
-        decimals = 2,
-        defaultPollingClass = PollingClass.FAST,
-        group = PidGroup.TUNING
-    ),
     FUEL_RAIL_P(
         id = "fuel_rail_p",
         header = "7E0",
@@ -602,7 +585,7 @@ enum class ObdPid(
             TPMS_FL_P, TPMS_FR_P, TPMS_RL_P, TPMS_RR_P, FUEL_RAIL_P -> value * 14.5038f
             MAP -> value * 0.145038f
             WHEEL_SPD_FL, WHEEL_SPD_FR, WHEEL_SPD_RL, WHEEL_SPD_RR, VEHICLE_SPEED -> value * 0.621371f
-            AFR_CMD, O2_LAMBDA -> value * 14.7f
+            AFR_CMD -> value * 14.7f
             else -> value
         }
     }
@@ -615,7 +598,7 @@ enum class ObdPid(
             TPMS_FL_P, TPMS_FR_P, TPMS_RL_P, TPMS_RR_P, FUEL_RAIL_P -> value / 14.5038f
             MAP -> value / 0.145038f
             WHEEL_SPD_FL, WHEEL_SPD_FR, WHEEL_SPD_RL, WHEEL_SPD_RR, VEHICLE_SPEED -> value / 0.621371f
-            AFR_CMD, O2_LAMBDA -> value / 14.7f
+            AFR_CMD -> value / 14.7f
             else -> value
         }
     }
@@ -625,7 +608,7 @@ enum class ObdPid(
         val converted = convertFromMetric(value, units)
         val effDecimals = when {
             units == UnitSystem.IMPERIAL && this in TPMS_PRESSURE_PIDS -> 1
-            units == UnitSystem.IMPERIAL && (this == AFR_CMD || this == O2_LAMBDA) -> 1
+            units == UnitSystem.IMPERIAL && this == AFR_CMD -> 1
             else -> decimals
         }
         return when (effDecimals) {
@@ -640,6 +623,13 @@ enum class ObdPid(
         in TPMS_TEMP_PIDS -> TPMS_TEMP_PIDS
         in WHEEL_SPEED_PIDS -> WHEEL_SPEED_PIDS
         else -> listOf(this)
+    }
+
+    fun wheelCategoryKey(): String? = when (this) {
+        in TPMS_PRESSURE_PIDS -> "tpms_p"
+        in TPMS_TEMP_PIDS -> "tpms_t"
+        in WHEEL_SPEED_PIDS -> "wheel_spd"
+        else -> null
     }
 
     companion object {
@@ -902,7 +892,7 @@ data class SensorTheme(
                 highColorArgb = RED,
                 graphColorArgb = PURPLE
             )
-            ObdPid.AFR_CMD, ObdPid.O2_LAMBDA -> SensorTheme(
+            ObdPid.AFR_CMD -> SensorTheme(
                 pid = pid,
                 bandMode = BandMode.THREE_BAND,
                 minMetric = 0.70f,
@@ -978,6 +968,9 @@ data class DashboardConfig(
     // Graph layout options (1..4 traces)
     val graphCount: Int = 3,
     val graphPids: List<ObdPid> = defaultGraphPids(),
+    val graphDynamicScale: Boolean = true,
+    // Allow drawing into the reserved Android Auto top overlay strip (frecce / banner)
+    val expandIntoTopArea: Boolean = false,
     // Global per-sensor themes (colors & 2/3-band thresholds across all layouts)
     val sensorThemes: Map<ObdPid, SensorTheme> = emptyMap(),
     // BLE, reminder & 3-tier configurable polling
@@ -988,9 +981,13 @@ data class DashboardConfig(
     val oppoInstallerMode: Boolean = true,
     val pollingIntervals: PollingIntervals = PollingIntervals(),
     val pidPollingOverrides: Map<ObdPid, PollingClass> = emptyMap(),
-    val oilTempUseGenericPid: Boolean = false
+    val oilTempUseGenericPid: Boolean = false,
+    val wheelApplyAllByCategory: Map<String, Boolean> = emptyMap()
 ) {
     fun themeFor(pid: ObdPid): SensorTheme = sensorThemes[pid] ?: SensorTheme.defaultFor(pid)
+
+    fun shouldApplyThemeToAllWheels(pid: ObdPid): Boolean =
+        pid.wheelCategoryKey()?.let { wheelApplyAllByCategory[it] ?: true } ?: false
 
     fun slotFor(index: Int): GaugeSlotConfig =
         slots.getOrNull(index) ?: defaultSlots().getOrElse(index) { GaugeSlotConfig(index, ObdPid.OIL_TEMP) }
@@ -1102,11 +1099,38 @@ data class CarDisplayInfo(
     val stableWidth: Int get() = (stableRight - stableLeft).coerceAtLeast(0)
     val stableHeight: Int get() = (stableBottom - stableTop).coerceAtLeast(0)
 
+    val effectiveSurfaceWidth: Int get() = if (hasSurface) surfaceWidth else DEFAULT_SURFACE_WIDTH
+    val effectiveSurfaceHeight: Int get() = if (hasSurface) surfaceHeight else DEFAULT_SURFACE_HEIGHT
+    val effectiveVisibleLeft: Int
+        get() = if (hasSurface && hasVisibleArea) visibleLeft.coerceIn(0, effectiveSurfaceWidth)
+        else if (hasSurface) 0 else DEFAULT_VISIBLE_LEFT
+    val effectiveVisibleTop: Int
+        get() = if (hasSurface && hasVisibleArea) visibleTop.coerceIn(0, effectiveSurfaceHeight)
+        else if (hasSurface) 0 else DEFAULT_VISIBLE_TOP
+    val effectiveVisibleRight: Int
+        get() = if (hasSurface && hasVisibleArea) visibleRight.coerceIn(effectiveVisibleLeft + 1, effectiveSurfaceWidth)
+        else if (hasSurface) effectiveSurfaceWidth else DEFAULT_VISIBLE_RIGHT
+    val effectiveVisibleBottom: Int
+        get() = if (hasSurface && hasVisibleArea) visibleBottom.coerceIn(effectiveVisibleTop + 1, effectiveSurfaceHeight)
+        else if (hasSurface) effectiveSurfaceHeight else DEFAULT_VISIBLE_BOTTOM
+    val effectiveVisibleWidth: Int get() = (effectiveVisibleRight - effectiveVisibleLeft).coerceAtLeast(1)
+    val effectiveVisibleHeight: Int get() = (effectiveVisibleBottom - effectiveVisibleTop).coerceAtLeast(1)
+
     fun toLogSummary(): String {
         if (!hasSurface) return "Display AA: non ancora rilevato"
         val vis = if (hasVisibleArea) "${visibleWidth}x${visibleHeight} [$visibleLeft,$visibleTop-$visibleRight,$visibleBottom]" else "—"
         val stb = if (hasStableArea) "${stableWidth}x${stableHeight} [$stableLeft,$stableTop-$stableRight,$stableBottom]" else "—"
         return "Display AA: ${surfaceWidth}x${surfaceHeight} @${dpi}dpi | vis=$vis | stb=$stb | attivo=$isSurfaceActive"
+    }
+
+    companion object {
+        // Real geometry measured on Mazda MX-5 ND MZD Connect (800x480 screen, 80px AA dock, 88px top nav strip)
+        const val DEFAULT_SURFACE_WIDTH = 800
+        const val DEFAULT_SURFACE_HEIGHT = 400
+        const val DEFAULT_VISIBLE_LEFT = 12
+        const val DEFAULT_VISIBLE_TOP = 88
+        const val DEFAULT_VISIBLE_RIGHT = 788
+        const val DEFAULT_VISIBLE_BOTTOM = 388
     }
 }
 

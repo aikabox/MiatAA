@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.example.car.GaugeCanvasRenderer
 import com.example.car.SensorHitBox
 import com.example.car.SensorHitTarget
+import com.example.data.CarDisplayInfo
 import com.example.data.ConnectionState
 import com.example.data.DashboardConfig
 import com.example.data.ObdPid
@@ -60,8 +61,9 @@ import com.example.ui.theme.EmeraldLive
 import com.example.ui.theme.JetBrainsMonoFontFamily
 
 /**
- * Pixel-accurate 800x480 (5:3) MZD Connect preview card backed by the exact same
- * GaugeCanvasRenderer used on Android Auto, with an edit pencil button in the top-right corner.
+ * Pixel-accurate MZD Connect preview card backed by the exact same GaugeCanvasRenderer
+ * used on Android Auto. Uses the real surface/visibleArea reported by the car when available,
+ * defaulting to the measured MX-5 ND MZD Connect geometry (800×400, visible 776×300 [12,88→788,388]).
  */
 @Composable
 fun CarDisplayPreviewCard(
@@ -70,14 +72,27 @@ fun CarDisplayPreviewCard(
     connectionState: ConnectionState,
     onEditLayout: () -> Unit,
     modifier: Modifier = Modifier,
+    carDisplayInfo: CarDisplayInfo = CarDisplayInfo(),
     onSensorTap: ((SensorHitTarget) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val renderer = remember(context) { GaugeCanvasRenderer(context) }
-    val previewBitmap = remember { Bitmap.createBitmap(800, 480, Bitmap.Config.ARGB_8888) }
+    val dispW = carDisplayInfo.effectiveSurfaceWidth
+    val dispH = carDisplayInfo.effectiveSurfaceHeight
+    val visL = carDisplayInfo.effectiveVisibleLeft
+    val visT = carDisplayInfo.effectiveVisibleTop
+    val visR = carDisplayInfo.effectiveVisibleRight
+    val visB = carDisplayInfo.effectiveVisibleBottom
+    val renderTop = if (config.expandIntoTopArea && visT > 12) 12 else visT
+    val visW = carDisplayInfo.effectiveVisibleWidth
+    val renderH = (visB - renderTop).coerceAtLeast(1)
+
+    val previewBitmap = remember(dispW, dispH) { Bitmap.createBitmap(dispW, dispH, Bitmap.Config.ARGB_8888) }
     val previewCanvas = remember(previewBitmap) { AndroidCanvas(previewBitmap) }
-    val visibleRect = remember { Rect(0, 0, 800, 420) }
+    val visibleRect = remember(visL, visT, visR, visB) { Rect(visL, visT, visR, visB) }
     val hitBoxes = remember { mutableListOf<SensorHitBox>() }
+    val surfaceAspect = (dispW.toFloat() / dispH.toFloat()).coerceIn(1.2f, 3.2f)
+    val topInsetFraction = (visT.toFloat() / dispH.toFloat()).coerceIn(0f, 0.45f)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -111,7 +126,7 @@ fun CarDisplayPreviewCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "MZD CONNECT · 800×480",
+                            text = "AA ${dispW}×${dispH} · VIS ${visW}×${renderH}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -145,57 +160,100 @@ fun CarDisplayPreviewCard(
                     )
                 }
             }
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(5f / 3f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.Black)
                     .border(1.dp, Color(0xFF1F2B3D), RoundedCornerShape(14.dp))
-                    .then(
-                        if (onSensorTap != null) {
-                            Modifier
-                                .pointerInput(onSensorTap) {
-                                    detectTapGestures { offset ->
-                                        if (size.width <= 0 || size.height <= 0) return@detectTapGestures
-                                        val cx = offset.x / size.width.toFloat() * 800f
-                                        val cy = offset.y / size.height.toFloat() * 480f
-                                        if (cy > 420f) return@detectTapGestures
-                                        val hit = hitBoxes
-                                            .filter { it.rect.contains(cx, cy) }
-                                            .minByOrNull { it.rect.width() * it.rect.height() }
-                                        hit?.let { onSensorTap(it.target) }
-                                    }
-                                }
-                                .testTag("aa_interactive_preview")
-                        } else {
-                            Modifier
-                        }
-                    )
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    renderer.render(
-                        canvas = previewCanvas,
-                        width = 800,
-                        height = 480,
-                        visibleArea = visibleRect,
-                        config = config,
-                        snapshot = snapshot,
-                        connectionState = connectionState,
-                        isDarkMode = true,
-                        outHitBoxes = if (onSensorTap != null) hitBoxes else null
-                    )
-                    snapshot.timestampMs.let {
-                        drawImage(
-                            image = previewBitmap.asImageBitmap(),
-                            dstOffset = IntOffset.Zero,
-                            dstSize = IntSize(size.width.toInt(), size.height.toInt())
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(surfaceAspect)
+                        .background(Color.Black)
+                        .then(
+                            if (onSensorTap != null) {
+                                Modifier
+                                    .pointerInput(onSensorTap, dispW, dispH, visL, renderTop, visR, visB) {
+                                        detectTapGestures { offset ->
+                                            if (size.width <= 0 || size.height <= 0) return@detectTapGestures
+                                            val cx = offset.x / size.width.toFloat() * dispW.toFloat()
+                                            val cy = offset.y / size.height.toFloat() * dispH.toFloat()
+                                            if (cx < visL || cx > visR || cy < renderTop || cy > visB) return@detectTapGestures
+                                            val hit = hitBoxes
+                                                .filter { it.rect.contains(cx, cy) }
+                                                .minByOrNull { it.rect.width() * it.rect.height() }
+                                            hit?.let { onSensorTap(it.target) }
+                                        }
+                                    }
+                                    .testTag("aa_interactive_preview")
+                            } else {
+                                Modifier
+                            }
                         )
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        renderer.render(
+                            canvas = previewCanvas,
+                            width = dispW,
+                            height = dispH,
+                            visibleArea = visibleRect,
+                            config = config,
+                            snapshot = snapshot,
+                            connectionState = connectionState,
+                            isDarkMode = true,
+                            outHitBoxes = if (onSensorTap != null) hitBoxes else null
+                        )
+                        snapshot.timestampMs.let {
+                            drawImage(
+                                image = previewBitmap.asImageBitmap(),
+                                dstOffset = IntOffset.Zero,
+                                dstSize = IntSize(size.width.toInt(), size.height.toInt())
+                            )
+                        }
+                        // Subtle preview-only guide showing the real reserved AA visible area insets
+                        if (topInsetFraction > 0.01f) {
+                            val yLine = size.height * topInsetFraction
+                            if (!config.expandIntoTopArea) {
+                                drawRect(
+                                    color = Color(0x66121A26),
+                                    topLeft = androidx.compose.ui.geometry.Offset.Zero,
+                                    size = androidx.compose.ui.geometry.Size(size.width, yLine)
+                                )
+                            }
+                            drawLine(
+                                color = if (config.expandIntoTopArea) Color(0x4447607E) else Color(0x5547607E),
+                                start = androidx.compose.ui.geometry.Offset(0f, yLine),
+                                end = androidx.compose.ui.geometry.Offset(size.width, yLine),
+                                strokeWidth = 1f,
+                                pathEffect = if (config.expandIntoTopArea) {
+                                    androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                                } else {
+                                    null
+                                }
+                            )
+                        }
+                    }
+                    if (topInsetFraction > 0.08f && !config.expandIntoTopArea) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "AREA FRECCE / COMANDI AA (${visT} px)",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 8.sp,
+                                color = Color(0xFF6B7F98)
+                            )
+                        }
                     }
                 }
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .height(22.dp)
                         .background(Color(0xE610141A)),

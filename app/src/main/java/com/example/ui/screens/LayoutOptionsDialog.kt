@@ -38,6 +38,7 @@ internal fun LayoutOptionsDialog(
     onToggleWheelMetric: (WheelMetric) -> Unit,
     onSelectValuesGridLayout: (ValuesGridLayout) -> Unit,
     onSetGraphCount: (Int) -> Unit,
+    onSetGraphDynamicScale: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -56,7 +57,7 @@ internal fun LayoutOptionsDialog(
                         )
 
                         ToggleOptionRow(
-                            title = "Sensore sinistra (alto)",
+                            title = "Sensore destra (alto)",
                             subtitle = if (config.showIntakeTemp) config.topViewLeftMidPid.label else "Nascosto",
                             checked = config.showIntakeTemp,
                             onCheckedChange = onSetShowIntakeTemp,
@@ -64,7 +65,7 @@ internal fun LayoutOptionsDialog(
                         )
 
                         ToggleOptionRow(
-                            title = "Sensore sinistra (basso)",
+                            title = "Sensore destra (basso)",
                             subtitle = if (config.showBatteryVoltage) config.topViewLeftBottomPid.label else "Nascosto",
                             checked = config.showBatteryVoltage,
                             onCheckedChange = onSetShowBatteryVoltage,
@@ -173,7 +174,46 @@ internal fun LayoutOptionsDialog(
                             }
                         }
                         Text(
-                            text = "Tocca un valore a destra nell'anteprima per cambiare sensore e regolare la scala Min/Max. I colori si regolano in Temi.",
+                            text = "Scala verticale grafico",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = !config.graphDynamicScale,
+                                onClick = { onSetGraphDynamicScale(false) },
+                                label = { Text("Fissa", maxLines = 1) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("graph_scale_fixed"),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                            FilterChip(
+                                selected = config.graphDynamicScale,
+                                onClick = { onSetGraphDynamicScale(true) },
+                                label = { Text("Dinamica", maxLines = 1) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("graph_scale_dynamic"),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                        }
+                        Text(
+                            text = if (config.graphDynamicScale) {
+                                "Zoom automatico sui valori visibili (±20% margine, scala condivisa per stessa unità). Tocca un valore a sinistra per cambiare sensore."
+                            } else {
+                                "Usa i limiti Min/Max fissi di ogni sensore. Tocca un valore a sinistra per cambiare sensore e regolare la scala."
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -37,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -83,6 +84,7 @@ fun SettingsScreen(
     onStopScan: () -> Unit,
     onConnect: (String, String) -> Unit,
     onClearSavedDevice: () -> Unit,
+    onSetAutoReconnect: (Boolean) -> Unit,
     onSetDisconnectReminderEnabled: (Boolean) -> Unit,
     onSendTestNotification: () -> Boolean,
     onSelectUnits: (UnitSystem) -> Unit,
@@ -101,6 +103,7 @@ fun SettingsScreen(
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
     var installStatus by remember { mutableStateOf<String?>(null) }
     var installIsError by remember { mutableStateOf(false) }
+    var blePanelExpanded by remember { mutableStateOf(false) }
     var aaGuideExpanded by remember { mutableStateOf(false) }
 
     val installSource = remember(context) {
@@ -151,7 +154,7 @@ fun SettingsScreen(
             permissionMessage = null
             onStartScan()
         } else {
-            permissionMessage = "Permessi Bluetooth necessari per rilevare il Nexlink."
+            permissionMessage = "Permessi Bluetooth necessari per rilevare l'adattatore OBD2."
         }
     }
 
@@ -183,92 +186,7 @@ fun SettingsScreen(
             }
         }
 
-        // 1. One-time BLE Adapter pairing
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp),
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "ADATTATORE BLE (CONFIGURAZIONE INIZIALE)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    if (cfg.savedDeviceAddress != null) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(cfg.savedDeviceName ?: "Nexlink BLE", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    cfg.savedDeviceAddress,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(onClick = onClearSavedDevice) {
-                                Icon(
-                                    AppIcons.DeleteOutline,
-                                    contentDescription = "Dimentica adattatore",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    Button(
-                        onClick = {
-                            if (isScanning) onStopScan()
-                            else if (hasBlePermissions()) {
-                                permissionMessage = null
-                                onStartScan()
-                            } else {
-                                blePermissionLauncher.launch(blePermissions)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_ble_scan_button"),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        if (isScanning) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Ferma scansione")
-                        } else {
-                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Cerca adattatore Nexlink")
-                        }
-                    }
-
-                    permissionMessage?.let {
-                        Text(it, style = MaterialTheme.typography.labelSmall, color = CrimsonDanger)
-                    }
-                }
-            }
-        }
-
-        if (state.discoveredDevices.isNotEmpty()) {
-            items(state.discoveredDevices, key = { it.address }) { device ->
-                SettingsBleDeviceRow(
-                    device = device,
-                    isSaved = cfg.savedDeviceAddress == device.address,
-                    onClick = { onConnect(device.address, device.name) },
-                    modifier = Modifier.widthIn(max = 720.dp)
-                )
-            }
-        }
-
-        // 2. Disconnect Reminder Notification
+        // 1. Collapsible "Adattatore BLE" panel (name always visible when collapsed; includes pairing, auto-reconnect & reminder)
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp),
@@ -278,48 +196,180 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { blePanelExpanded = !blePanelExpanded }
+                            .testTag("ble_adapter_panel_toggle"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Icon(AppIcons.Notifications, contentDescription = null, tint = AmberWarn)
+                            Icon(AppIcons.Bluetooth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column {
-                                Text("Promemoria stacco dongle OBD2", style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    "Invia notifica quando si perde la connessione BLE col Nexlink",
+                                    text = "ADATTATORE BLE",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = cfg.savedDeviceName ?: "Nessun adattatore salvato",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                        Switch(
-                            checked = cfg.disconnectReminderEnabled,
-                            onCheckedChange = onSetDisconnectReminderEnabled,
-                            modifier = Modifier.testTag("disconnect_reminder_switch")
+                        Icon(
+                            imageVector = if (blePanelExpanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                            contentDescription = if (blePanelExpanded) "Comprimi adattatore BLE" else "Espandi adattatore BLE",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                            ) {
-                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                val sent = onSendTestNotification()
-                                notifMessage = if (sent) "Notifica di prova inviata." else "Controlla i permessi notifiche in Info app."
+
+                    AnimatedVisibility(visible = blePanelExpanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (cfg.savedDeviceAddress != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(cfg.savedDeviceName ?: "Adattatore BLE", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            cfg.savedDeviceAddress,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(onClick = onClearSavedDevice) {
+                                        Icon(
+                                            AppIcons.DeleteOutline,
+                                            contentDescription = "Dimentica adattatore",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("test_disconnect_notification_button")
-                    ) {
-                        Text("Prova notifica promemoria")
-                    }
-                    notifMessage?.let {
-                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+
+                            Button(
+                                onClick = {
+                                    if (isScanning) onStopScan()
+                                    else if (hasBlePermissions()) {
+                                        permissionMessage = null
+                                        onStartScan()
+                                    } else {
+                                        blePermissionLauncher.launch(blePermissions)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_ble_scan_button"),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                if (isScanning) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Ferma scansione")
+                                } else {
+                                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Cerca adattatore OBD2 BLE")
+                                }
+                            }
+
+                            permissionMessage?.let {
+                                Text(it, style = MaterialTheme.typography.labelSmall, color = CrimsonDanger)
+                            }
+
+                            if (state.discoveredDevices.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    state.discoveredDevices.forEach { device ->
+                                        SettingsBleDeviceRow(
+                                            device = device,
+                                            isSaved = cfg.savedDeviceAddress == device.address,
+                                            onClick = { onConnect(device.address, device.name) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Riconnessione automatica USB AA", style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        "Collega l'adattatore appena apri MiatAA su Android Auto",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = cfg.autoReconnect,
+                                    onCheckedChange = onSetAutoReconnect,
+                                    modifier = Modifier.testTag("auto_reconnect_switch")
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(AppIcons.Notifications, contentDescription = null, tint = AmberWarn)
+                                    Column {
+                                        Text("Promemoria stacco adattatore OBD2", style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            "Invia notifica alla chiusura o perdita connessione BLE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = cfg.disconnectReminderEnabled,
+                                    onCheckedChange = onSetDisconnectReminderEnabled,
+                                    modifier = Modifier.testTag("disconnect_reminder_switch")
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        val sent = onSendTestNotification()
+                                        notifMessage = if (sent) "Notifica di prova inviata." else "Controlla i permessi notifiche in Info app."
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("test_disconnect_notification_button")
+                            ) {
+                                Text("Prova notifica promemoria")
+                            }
+                            notifMessage?.let {
+                                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                     }
                 }
             }
