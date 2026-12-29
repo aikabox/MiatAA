@@ -154,6 +154,100 @@ object ObdPidParser {
         return if (value in 4f..30f) value else null
     }
 
+    /**
+     * Parses a combined SAE J1979 Mode 01 multi-PID response (e.g. request `0104060E11` ->
+     * response `41042106800E981132` or ISO-TP multi-frame `00A 0:41042106800E 1:981132000000`).
+     * Walks bytes sequentially so trailing CAN padding cannot misalign decoded values.
+     */
+    fun parseMode01MultiResponse(rawResponse: String, requestedPids: List<ObdPid>): Map<ObdPid, Float> {
+        val byPidHex = requestedPids
+            .filter { it.command.startsWith("01") && it.command.length == 4 }
+            .associateBy { it.command.substring(2, 4).uppercase() }
+        if (byPidHex.isEmpty()) return emptyMap()
+
+        val upperRaw = rawResponse.uppercase().replace(">", "\n")
+        if (upperRaw.contains("NODATA") ||
+            upperRaw.contains("NO DATA") ||
+            upperRaw.contains("UNABLE") ||
+            upperRaw.contains("ERROR") ||
+            upperRaw.contains("STOPPED") ||
+            upperRaw.contains("BUFFER") ||
+            upperRaw.contains("7F01") ||
+            upperRaw.contains("?")
+        ) {
+            return emptyMap()
+        }
+
+        // Reassemble ISO-TP multi-frame lines by dropping length headers (e.g. "00A") and "0:" prefixes
+        val payloadBuilder = StringBuilder()
+        upperRaw.split('\r', '\n').forEach { rawLine ->
+            val compact = rawLine.replace(" ", "").trim()
+            if (compact.isEmpty()) return@forEach
+            val stripped = ISO_TP_FRAME_PREFIX.replace(compact, "")
+            if (stripped.matches(ISO_TP_LENGTH_HEADER)) return@forEach
+            payloadBuilder.append(stripped)
+        }
+        val cleaned = payloadBuilder.toString()
+        if (cleaned.length < 6) return emptyMap()
+
+        // Find start of "41" followed by one of the requested PID bytes
+        var startIdx = -1
+        var searchFrom = 0
+        while (searchFrom + 4 <= cleaned.length) {
+            val idx = cleaned.indexOf("41", searchFrom)
+            if (idx < 0 || idx + 4 > cleaned.length) break
+            val candidatePid = cleaned.substring(idx + 2, idx + 4)
+            if (candidatePid in byPidHex) {
+                startIdx = idx + 2
+                break
+            }
+            searchFrom = idx + 2
+        }
+        if (startIdx < 0) return emptyMap()
+
+        val remaining = byPidHex.toMutableMap()
+        val result = LinkedHashMap<ObdPid, Float>()
+        var cursor = startIdx
+        while (cursor + 2 <= cleaned.length && remaining.isNotEmpty()) {
+            val pidHex = cleaned.substring(cursor, cursor + 2)
+            val pid = remaining.remove(pidHex) ?: break
+            val dataBytes = mode01DataByteLength(pid) ?: break
+            val dataChars = dataBytes * 2
+            val dataStart = cursor + 2
+            if (dataStart + dataChars > cleaned.length) break
+            val dataHex = cleaned.substring(dataStart, dataStart + dataChars)
+            val decoded = parseResponse(pid, "41$pidHex$dataHex")
+            if (decoded != null) {
+                result[pid] = decoded
+            }
+            cursor = dataStart + dataChars
+        }
+        return result
+    }
+
+    private fun mode01DataByteLength(pid: ObdPid): Int? = when (pid) {
+        ObdPid.COOLANT,
+        ObdPid.INTAKE_TEMP,
+        ObdPid.ENGINE_LOAD,
+        ObdPid.THROTTLE,
+        ObdPid.PEDAL_POS,
+        ObdPid.FUEL_LEVEL,
+        ObdPid.STFT,
+        ObdPid.LTFT,
+        ObdPid.MAP,
+        ObdPid.VEHICLE_SPEED,
+        ObdPid.TIMING -> 1
+        ObdPid.RPM_OBD,
+        ObdPid.FUEL_RAIL_P,
+        ObdPid.CAT_TEMP,
+        ObdPid.AFR_CMD,
+        ObdPid.MAF -> 2
+        else -> null
+    }
+
+    private val ISO_TP_FRAME_PREFIX = Regex("^[0-9A-F]+:")
+    private val ISO_TP_LENGTH_HEADER = Regex("^[0-9A-F]{3}$")
+
     private fun readOneByte(hex: String): Int? {
         if (hex.length < 2) return null
         return hex.substring(0, 2).toIntOrNull(16)

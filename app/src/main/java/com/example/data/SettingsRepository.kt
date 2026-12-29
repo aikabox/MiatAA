@@ -38,6 +38,7 @@ class SettingsRepository(private val context: Context) {
         val GRAPH_PIDS = stringPreferencesKey("graph_pids")
         val GRAPH_DYNAMIC_SCALE = booleanPreferencesKey("graph_dynamic_scale")
         val EXPAND_TOP_AREA = booleanPreferencesKey("expand_top_area")
+        val FAST_POLLING_OPTIMIZATION = booleanPreferencesKey("fast_polling_optimization")
 
         // Oil temp generic PID option
         val OIL_GENERIC_PID = booleanPreferencesKey("oil_generic_pid")
@@ -140,6 +141,7 @@ class SettingsRepository(private val context: Context) {
             graphPids = graphPids,
             graphDynamicScale = prefs[Keys.GRAPH_DYNAMIC_SCALE] ?: true,
             expandIntoTopArea = prefs[Keys.EXPAND_TOP_AREA] ?: false,
+            fastPollingOptimization = prefs[Keys.FAST_POLLING_OPTIMIZATION] ?: false,
             sensorThemes = sensorThemes,
             savedDeviceAddress = prefs[Keys.SAVED_DEVICE_ADDRESS],
             savedDeviceName = prefs[Keys.SAVED_DEVICE_NAME],
@@ -231,6 +233,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setExpandIntoTopArea(enabled: Boolean) {
         context.miatAADataStore.edit { it[Keys.EXPAND_TOP_AREA] = enabled }
+    }
+
+    suspend fun setFastPollingOptimization(enabled: Boolean) {
+        context.miatAADataStore.edit { it[Keys.FAST_POLLING_OPTIMIZATION] = enabled }
     }
 
     suspend fun saveSensorThemes(themes: List<SensorTheme>) {

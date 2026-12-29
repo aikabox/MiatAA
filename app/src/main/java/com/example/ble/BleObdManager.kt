@@ -62,6 +62,7 @@ class BleObdManager(
     private val getPollingIntervalMs: (ObdPid) -> Long,
     private val getMinCommandGapMs: () -> Long,
     private val getUseGenericOilPid: () -> Boolean,
+    private val getFastPollingEnabled: () -> Boolean = { false },
     private val getSessionSummaryHeader: () -> String = { "" },
     private val onSessionDisconnect: (deviceName: String, isManual: Boolean) -> Unit = { _, _ -> }
 ) {
@@ -110,6 +111,10 @@ class BleObdManager(
     private var rollingLatencyMs: Long = 0L
     private var lastSummaryLogMs: Long = 0L
     private var lastLoggedActivePids: List<ObdPid> = emptyList()
+    private var lastFastPollingApplied: Boolean? = null
+    private var trailingCountSupported: Boolean = true
+    private var multiPidUnsupported: Boolean = false
+    private var loggedFirstMultiPid: Boolean = false
 
     private var scanJob: Job? = null
     private var pollingJob: Job? = null
@@ -435,6 +440,10 @@ class BleObdManager(
         pidStats.clear()
         rollingLatencyMs = 0L
         lastSummaryLogMs = 0L
+        lastFastPollingApplied = null
+        trailingCountSupported = true
+        multiPidUnsupported = false
+        loggedFirstMultiPid = false
     }
 
     private fun cleanupGatt() {
@@ -671,6 +680,12 @@ class BleObdManager(
                 _gattDebug.update { it.copy(isPollingIdle = false) }
                 val now = System.currentTimeMillis()
 
+                // Live mid-session toggle for fast polling optimization
+                val fastOpt = getFastPollingEnabled()
+                if (fastOpt != lastFastPollingApplied) {
+                    applyFastPollingMode(fastOpt, activePids, now)
+                }
+
                 // Update paused counter accurately
                 val pausedCount = activePids.count { (backoffUntilMs[it] ?: 0L) > now }
                 if (_gattDebug.value.pausedCount != pausedCount) {
@@ -693,7 +708,7 @@ class BleObdManager(
                     val nextWake = activePids.minOfOrNull { pid ->
                         maxOf(nextDueMs[pid] ?: 0L, backoffUntilMs[pid] ?: 0L)
                     } ?: (now + 250L)
-                    val waitMs = (nextWake - now).coerceIn(30L, 500L)
+                    val waitMs = (nextWake - now).coerceIn(20L, 500L)
                     delay(waitMs)
                     continue
                 }
@@ -708,10 +723,159 @@ class BleObdManager(
                     if (overdue > stats.maxOverdueMs) stats.maxOverdueMs = overdue
                 }
 
-                pollSinglePid(chosen, isVerification = false)
-                delay(getMinCommandGapMs().coerceIn(25L, 250L))
+                if (fastOpt && !multiPidUnsupported && isBatchableMode01(chosen)) {
+                    val batch = buildMode01Batch(chosen, activePids, now)
+                    if (batch.size >= 2) {
+                        pollMode01Batch(batch)
+                    } else {
+                        pollSinglePid(chosen, isVerification = false, useFastOpt = true)
+                    }
+                } else {
+                    pollSinglePid(chosen, isVerification = false, useFastOpt = fastOpt)
+                }
+
+                val gapMs = if (fastOpt) {
+                    minOf(getMinCommandGapMs(), 20L).coerceIn(10L, 250L)
+                } else {
+                    getMinCommandGapMs().coerceIn(25L, 250L)
+                }
+                delay(gapMs)
             }
         }
+    }
+
+    private suspend fun applyFastPollingMode(enabled: Boolean, activePids: List<ObdPid>, now: Long) {
+        val wasMidSession = lastFastPollingApplied != null
+        if (wasMidSession) {
+            logPeriodicSummary(activePids, now)
+            pidStats.clear()
+            lastSummaryLogMs = now
+        }
+        lastFastPollingApplied = enabled
+        if (enabled) {
+            trailingCountSupported = true
+            multiPidUnsupported = false
+            loggedFirstMultiPid = false
+            val (r1, t1) = sendCommand("ATAT2", 1000L)
+            delay(40L)
+            val (r2, t2) = sendCommand("ATST19", 1000L)
+            delay(40L)
+            val effGap = minOf(getMinCommandGapMs(), 20L).coerceIn(10L, 250L)
+            appendLog(
+                "fastPolling=ON | ATAT2=${cleanLog(r1)} (${t1}ms) ATST19=${cleanLog(r2)} (${t2}ms) gap=${effGap}ms",
+                category = "OPT"
+            )
+        } else if (wasMidSession) {
+            val (r1, t1) = sendCommand("ATAT1", 1000L)
+            delay(40L)
+            val (r2, t2) = sendCommand("ATST32", 1000L)
+            delay(40L)
+            val effGap = getMinCommandGapMs().coerceIn(25L, 250L)
+            appendLog(
+                "fastPolling=OFF | ATAT1=${cleanLog(r1)} (${t1}ms) ATST32=${cleanLog(r2)} (${t2}ms) gap=${effGap}ms",
+                category = "OPT"
+            )
+        } else {
+            sessionLogger.logEvent("OPT", "fastPolling=OFF (default)")
+        }
+    }
+
+    private fun isBatchableMode01(pid: ObdPid): Boolean =
+        pid.header == "7E0" && pid.command.startsWith("01") && pid.command.length == 4
+
+    private fun buildMode01Batch(chosen: ObdPid, activePids: List<ObdPid>, now: Long): List<ObdPid> {
+        val extras = activePids.filter { pid ->
+            pid != chosen &&
+                isBatchableMode01(pid) &&
+                (backoffUntilMs[pid] ?: 0L) <= now &&
+                now >= (nextDueMs[pid] ?: 0L) - 80L
+        }.sortedBy { nextDueMs[it] ?: 0L }
+        return (listOf(chosen) + extras).take(6)
+    }
+
+    private suspend fun pollMode01Batch(batch: List<ObdPid>) {
+        val headerReady = ensureHeader("7E0")
+        val baseCmd = "01" + batch.joinToString("") { it.command.substring(2, 4) }
+        var sentCmd = if (trailingCountSupported) "${baseCmd}1" else baseCmd
+
+        if (!headerReady) {
+            val finishedAt = System.currentTimeMillis()
+            batch.forEach { pid ->
+                val intervalMs = getPollingIntervalMs(pid).coerceAtLeast(100L)
+                nextDueMs[pid] = finishedAt + intervalMs
+                pidStats.getOrPut(pid) { PidPollStats() }.err++
+            }
+            return
+        }
+
+        var (raw, elapsed) = sendCommand(sentCmd, 1000L)
+        if (trailingCountSupported && isTrailingCountRejected(raw)) {
+            val (retryRaw, retryElapsed) = sendCommand(baseCmd, 1000L)
+            val retryParsed = retryRaw?.let { ObdPidParser.parseMode01MultiResponse(it, batch) }.orEmpty()
+            if (retryParsed.isNotEmpty()) {
+                trailingCountSupported = false
+                appendLog(
+                    "trailingCount=OFF (multiPid OK senza '1', prima raw=\"${cleanLog(raw)}\")",
+                    category = "OPT"
+                )
+            }
+            raw = retryRaw
+            elapsed = retryElapsed
+            sentCmd = baseCmd
+        }
+
+        val finishedAt = System.currentTimeMillis()
+        val parsedMap = raw?.let { ObdPidParser.parseMode01MultiResponse(it, batch) }.orEmpty()
+
+        if (parsedMap.isEmpty()) {
+            multiPidUnsupported = true
+            appendLog(
+                "multiPid=OFF (fallback singoli; cmd=$sentCmd raw=\"${cleanLog(raw)}\" ${elapsed}ms)",
+                category = "OPT"
+            )
+            // Immediately retry the primary PID individually so we don't drop a cycle
+            pollSinglePid(batch.first(), isVerification = false, useFastOpt = true)
+            return
+        }
+
+        if (!loggedFirstMultiPid) {
+            loggedFirstMultiPid = true
+            appendLog(
+                "multiPid OK ($sentCmd) ${parsedMap.size}/${batch.size} PID raw=\"${cleanLog(raw)}\" (${elapsed}ms)",
+                category = "OPT"
+            )
+        }
+
+        batch.forEach { pid ->
+            val intervalMs = getPollingIntervalMs(pid).coerceAtLeast(100L)
+            nextDueMs[pid] = finishedAt + intervalMs
+            val stats = pidStats.getOrPut(pid) { PidPollStats() }
+            val value = parsedMap[pid]
+            if (value != null) {
+                consecutiveFailures[pid] = 0
+                backoffUntilMs.remove(pid)
+                lastSuccessMs[pid] = finishedAt
+                lastParsedValue[pid] = value
+                stats.ok++
+                if (elapsed > 0L) stats.totalLatencyMs += elapsed
+                onPidStatus(pid, PidStatus.SUPPORTED, null)
+                onPidValue(pid, value, finishedAt)
+                if (loggedFirstSample.add(pid)) {
+                    sessionLogger.logEvent(
+                        "FIRST",
+                        "${pid.shortLabel} ($sentCmd hdr=7E0) = ${String.format(Locale.US, "%.2f", value)} (${elapsed}ms)"
+                    )
+                }
+            } else {
+                stats.err++
+            }
+        }
+    }
+
+    private fun isTrailingCountRejected(raw: String?): Boolean {
+        if (raw == null) return false
+        val upper = raw.uppercase(Locale.US)
+        return upper.contains("?") || upper.contains("ERROR") || upper.contains("NO DATA") || upper.contains("NODATA")
     }
 
     /**
@@ -779,21 +943,44 @@ class BleObdManager(
         _gattDebug.update { it.copy(isVerifyingPids = false) }
     }
 
-    private suspend fun pollSinglePid(pid: ObdPid, isVerification: Boolean): Boolean {
+    private suspend fun pollSinglePid(
+        pid: ObdPid,
+        isVerification: Boolean,
+        useFastOpt: Boolean = false
+    ): Boolean {
         val headerReady = ensureHeader(pid.header)
         val useGenericOil = getUseGenericOilPid()
-        val cmd = if (pid == ObdPid.OIL_TEMP && useGenericOil) "015C" else pid.command
-        val timeoutMs = when (pid.header) {
-            "720", "760" -> 1200L
+        val baseCmd = if (pid == ObdPid.OIL_TEMP && useGenericOil) "015C" else pid.command
+        val appendCount = useFastOpt && trailingCountSupported && pid.header != null && !isVerification
+        var cmd = if (appendCount) "${baseCmd}1" else baseCmd
+        val timeoutMs = when {
+            useFastOpt -> 900L
+            pid.header == "720" || pid.header == "760" -> 1200L
             else -> 1000L
         }
 
-        val raw: String?
-        val elapsed: Long
+        var raw: String?
+        var elapsed: Long
         if (headerReady) {
             val pair = sendCommand(cmd, timeoutMs)
             raw = pair.first
             elapsed = pair.second
+            if (appendCount && isTrailingCountRejected(raw)) {
+                val retry = sendCommand(baseCmd, timeoutMs)
+                val retryParsed = retry.first?.let {
+                    ObdPidParser.parseResponse(pid, it, oilUseGenericMode01 = useGenericOil)
+                }
+                if (retryParsed != null) {
+                    trailingCountSupported = false
+                    appendLog(
+                        "trailingCount=OFF (${pid.shortLabel} OK senza '1', prima raw=\"${cleanLog(raw)}\")",
+                        category = "OPT"
+                    )
+                }
+                raw = retry.first
+                elapsed = retry.second
+                cmd = baseCmd
+            }
         } else {
             raw = null
             elapsed = 0L

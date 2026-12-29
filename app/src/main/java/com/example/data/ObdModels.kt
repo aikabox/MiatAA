@@ -971,6 +971,8 @@ data class DashboardConfig(
     val graphDynamicScale: Boolean = true,
     // Allow drawing into the reserved Android Auto top overlay strip (frecce / banner)
     val expandIntoTopArea: Boolean = false,
+    // Experimental ELM327 fast polling (multi-PID Mode 01, expected response count, ATAT2/ATST19, 20ms gap)
+    val fastPollingOptimization: Boolean = false,
     // Global per-sensor themes (colors & 2/3-band thresholds across all layouts)
     val sensorThemes: Map<ObdPid, SensorTheme> = emptyMap(),
     // BLE, reminder & 3-tier configurable polling

@@ -201,6 +201,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepo.setExpandIntoTopArea(enabled) }
     }
 
+    fun setFastPollingOptimization(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setFastPollingOptimization(enabled) }
+    }
+
     fun saveSensorTheme(theme: SensorTheme, applyToAllWheels: Boolean) {
         val targets = if (applyToAllWheels) theme.pid.wheelPeers() else listOf(theme.pid)
         val themes = targets.map { peer -> theme.copy(pid = peer) }

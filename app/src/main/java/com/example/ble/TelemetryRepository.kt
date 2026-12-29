@@ -83,10 +83,11 @@ class TelemetryRepository(
         getPollingIntervalMs = { pid -> _config.value.pollingIntervalFor(pid) },
         getMinCommandGapMs = { _config.value.pollingIntervals.minCommandGapMs },
         getUseGenericOilPid = { _config.value.oilTempUseGenericPid },
+        getFastPollingEnabled = { _config.value.fastPollingOptimization },
         getSessionSummaryHeader = {
             val cfg = _config.value
             val p = cfg.pollingIntervals
-            "Layout: ${cfg.activePage.name} | Polling: R=${p.fastMs}ms M=${p.mediumMs}ms L=${p.slowMs}ms gap=${p.minCommandGapMs}ms | Olio015C=${cfg.oilTempUseGenericPid}\n${_carDisplayInfo.value.toLogSummary()}"
+            "Layout: ${cfg.activePage.name} | Polling: R=${p.fastMs}ms M=${p.mediumMs}ms L=${p.slowMs}ms gap=${p.minCommandGapMs}ms | Opt=${cfg.fastPollingOptimization} | Olio015C=${cfg.oilTempUseGenericPid}\n${_carDisplayInfo.value.toLogSummary()}"
         },
         onSessionDisconnect = { deviceName, _ ->
             if (_config.value.disconnectReminderEnabled && !_telemetry.value.isSimulationMode) {

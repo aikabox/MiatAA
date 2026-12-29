@@ -153,6 +153,7 @@ private fun MiatAARoot(
                             onSetGraphPid = viewModel::setGraphPid,
                             onSetGraphDynamicScale = viewModel::setGraphDynamicScale,
                             onSetExpandIntoTopArea = viewModel::setExpandIntoTopArea,
+                            onSetFastPollingOptimization = viewModel::setFastPollingOptimization,
                             onSaveSensorScale = viewModel::saveSensorScale,
                             onToggleSimulation = viewModel::toggleSimulation,
                             onResetPeaks = viewModel::resetPeaks,

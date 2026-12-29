@@ -77,6 +77,7 @@ fun AaScreen(
     onSetGraphPid: (Int, ObdPid) -> Unit,
     onSetGraphDynamicScale: (Boolean) -> Unit,
     onSetExpandIntoTopArea: (Boolean) -> Unit,
+    onSetFastPollingOptimization: (Boolean) -> Unit,
     onSaveSensorScale: (ObdPid, Float, Float, GraphLineStyle?, Boolean) -> Unit,
     onToggleSimulation: () -> Unit,
     onResetPeaks: () -> Unit,
@@ -388,6 +389,50 @@ fun AaScreen(
                         checked = cfg.expandIntoTopArea,
                         onCheckedChange = onSetExpandIntoTopArea,
                         modifier = Modifier.testTag("expand_top_area_switch")
+                    )
+                }
+            }
+        }
+
+        // Live mid-session fast polling optimization toggle (for clean before/after log testing)
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 720.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(
+                    1.dp,
+                    if (cfg.fastPollingOptimization) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                    else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSetFastPollingOptimization(!cfg.fastPollingOptimization) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("fast_polling_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Ottimizzazione polling (test)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Attiva multi-PID Mode 01, risposta attesa '1', ATAT2/ATST19 e gap 20 ms. Attivabile in diretta: viene registrata nel log con fallback automatico.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = cfg.fastPollingOptimization,
+                        onCheckedChange = onSetFastPollingOptimization,
+                        modifier = Modifier.testTag("fast_polling_switch")
                     )
                 }
             }
